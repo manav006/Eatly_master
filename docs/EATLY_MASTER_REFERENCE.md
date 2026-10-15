@@ -1,0 +1,594 @@
+# EATLY - Master Project Reference v1.1 (MERN)
+
+Food ordering and delivery platform for India. Single source of truth for all AI assistants. Created 15 Oct 2026.
+
+
+# 0. How to use this document (read first)
+
+This project is built with **OpenCode** and will be continued across **multiple AI assistants** whenever one runs out of usage limit. For that to work, every AI must start from the same facts. This document is the stable specification. A second file, **docs/PROGRESS.md** inside the repository, is the living log of what has actually been built.
+
+| File | Purpose | Who updates it |
+|---|---|---|
+| Eatly_Master_Reference.pdf (this) | Stable spec: what we are building, stack, schema, rules. | Owner only, when a decision changes (log it in Section 17). |
+| docs/EATLY_MASTER_REFERENCE.md | Same content as plain text. Easier for AI tools to read than a PDF. | Regenerate with the PDF. |
+| docs/PROGRESS.md | Living log: done / in progress / next / bugs. | **Every AI, at the end of every session.** |
+| AGENTS.md (repo root) | Short rules file that OpenCode loads automatically. Points to the files above. | Owner (template in Section 16). |
+
+
+## Recommended setup (5 minutes)
+
+- Create the repo, then add a **docs/** folder and put this PDF and the .md copy inside it.
+- Create **AGENTS.md** in the repo root using the template in Section 16. OpenCode reads it automatically, so each new session already knows the rules.
+- Start every new AI session by pasting the **Master Prompt** (Section 16).
+- When an AI is about to hit its limit, paste the **Handoff Prompt** (Section 16). It writes the summary into docs/PROGRESS.md. Commit to git. Open the next AI and paste the Master Prompt.
+- Commit to git after every working step. Git history is the best backup of progress.
+
+
+# 1. Product overview
+
+**Eatly** is a three-sided food marketplace (customers, restaurants, delivery partners) run by an admin team, modelled on Zomato and Swiggy. Customers discover restaurants nearby, order food, pay online or by cash, and track delivery live. Restaurants register themselves, get verified, manage menus and accept orders from a dashboard. Delivery partners pick up and deliver. Eatly earns commission plus fees on each order.
+
+| Item | Value |
+|---|---|
+| Product name | Eatly |
+| Type | Food ordering and delivery marketplace (restaurants list themselves) |
+| Market | India (assumed from owner location). Currency INR, GST, UPI, FSSAI rules apply. |
+| Platforms | Customer web app (mobile-first PWA, installable on phones), Rider web app (PWA), Restaurant dashboard, Admin panel, Backend API. Native Android/iOS apps later. |
+| Revenue model | Commission per order from restaurant + delivery fee + platform fee + (later) ads and subscription |
+| Launch approach | One city first, small delivery radius, then expand by zones |
+| Build tool | OpenCode (AI coding agent) with multiple AI models over time |
+
+
+## Actors
+
+| Actor | What they do | Interface |
+|---|---|---|
+| Customer | Browse, search, order, pay, track, review | Mobile-first React web app (PWA) |
+| Restaurant owner / staff | Register, upload documents, manage menu and timings, accept and prepare orders, view earnings | React web dashboard |
+| Delivery partner (rider) | Go online, accept delivery, pick up, deliver, see earnings | Mobile-first React web app (PWA) |
+| Admin / support | Approve restaurants and riders, monitor orders, refunds, coupons, fees, reports | React admin panel |
+
+
+# 2. Feature specification
+
+Priority: **P0** = must have for first launch (MVP). **P1** = soon after launch. **P2** = later. **P3** = future ideas.
+
+
+## 2.1 Customer app
+
+| Feature | Details | Pri |
+|---|---|---|
+| Phone OTP login | Sign up and log in with mobile number + OTP. Name and email optional. | P0 |
+| Location and addresses | Detect GPS, search address with map pin, save Home / Work / Other, set default. | P0 |
+| Home feed | Nearby open restaurants, cuisine chips, banners and offers, top rated, fast delivery. | P0 |
+| Search | Search restaurants and dishes, recent searches, auto-suggest. | P0 |
+| Filters and sort | Veg only, rating 4+, delivery time, cost for two, offers. Sort by relevance, rating, time, cost. | P0 |
+| Restaurant page | Cover, rating, ETA, cuisines, categories, veg/non-veg tag, items with images, variants and add-ons. | P0 |
+| Cart | One restaurant at a time, quantity edit, special instructions, bill breakdown, coupon field. | P0 |
+| Checkout and payment | UPI, cards, netbanking via Razorpay, and Cash on Delivery (configurable). | P0 |
+| Order status and tracking | Placed, accepted, preparing, picked up, delivered. Live rider location on map. | P0 / P1 |
+| Order history and reorder | Past orders, invoice, one-tap reorder. | P1 |
+| Ratings and reviews | Rate restaurant and delivery separately after delivery. Photos optional. | P1 |
+| Favourites | Save restaurants. | P1 |
+| Push notifications | Order updates, offers. Firebase Cloud Messaging. | P1 |
+| Support / help | Order issue reporting, refund request, chat or call. | P1 / P2 |
+| Wallet and refer and earn | Eatly credits, referral coupons. | P2 |
+| Schedule order, group order | Order for later; share cart with friends. | P2 |
+| Eatly Gold membership | Free delivery plans, extra discounts. | P3 |
+
+
+## 2.2 Restaurant (web dashboard)
+
+| Feature | Details | Pri |
+|---|---|---|
+| Self registration | Owner signs up (phone OTP), submits restaurant details, address with map pin, cuisines, photos. | P0 |
+| Document upload and KYC | FSSAI licence, GST number (if applicable), PAN, bank account, menu photos. Status: Pending / Approved / Rejected. | P0 |
+| Live orders screen | Real-time incoming orders with sound alert. Accept (set prep time) or Reject (with reason). Auto-reject after timeout. | P0 |
+| Order status updates | Mark Preparing, then Ready for pickup. See rider ETA and pickup OTP. | P0 |
+| Menu management | Categories, items, price, images, veg/non-veg, variants (size), add-ons, tax, mark out of stock, bulk toggle. | P0 |
+| Open / close and timings | Manual open/close toggle plus weekly schedule. Temporarily pause orders. | P0 |
+| Order history | Filter by date and status, export. | P1 |
+| Earnings and payouts | Daily/weekly settlement statements: sales, commission, taxes, net payout. | P1 |
+| Reviews | See ratings and reply publicly. | P1 |
+| Offers | Create item or order discounts (e.g. 20% off up to Rs 100). | P1 |
+| Staff accounts, multi-outlet, analytics | Manager role, chain management, best sellers, peak hours. | P2 |
+
+
+## 2.3 Delivery partner app
+
+| Feature | Details | Pri |
+|---|---|---|
+| Signup and KYC | Phone OTP, selfie, Aadhaar/PAN, driving licence, vehicle details, bank/UPI. Admin approves. | P0 |
+| Go online / offline | Only online partners receive assignments. | P0 |
+| Live location | App sends GPS every 5 to 10 seconds while on a delivery. | P0 |
+| Order request | Pop-up with pickup, drop, distance, earning. Accept or decline within timeout. | P0 |
+| Navigation | Deep link to Google Maps for pickup and drop. Buttons: Reached restaurant, Picked up, Delivered. | P0 |
+| Delivery OTP | Customer shares 4-digit OTP to confirm handover. (COD: collect cash and confirm amount.) | P1 |
+| Earnings | Per-order earnings, daily and weekly summary, payout history. | P1 |
+| Incentives, shifts | Peak-hour bonuses, slot booking. | P2 |
+
+
+## 2.4 Admin panel
+
+| Feature | Details | Pri |
+|---|---|---|
+| Dashboard | Orders today, GMV, active restaurants, online riders, cancellations. | P0 |
+| Restaurant approval | Review documents, approve / reject with remarks, suspend, set commission %. | P0 |
+| Rider approval | Review KYC, approve / reject, block. | P0 |
+| Order monitoring | Search any order, view timeline, reassign rider, cancel, refund. | P0 |
+| Users | View, block / unblock customers. | P0 |
+| Platform settings | Delivery fee rules, platform fee, tax rates, service radius, timeouts, COD on/off. | P0 |
+| Coupons and banners | Create and schedule platform-wide offers and home banners. | P1 |
+| Payouts and reports | Restaurant settlements, rider payouts, revenue reports, CSV export. | P1 |
+| Zones and cities | Enable service areas with their own fees. | P1 |
+| Support tickets | Handle customer complaints and refunds. | P2 |
+
+
+# 3. Tech stack and architecture (MERN)
+
+These choices are **LOCKED** so different AIs write compatible code. To change anything, record it in Section 17 first. **No Docker is used anywhere in this project.**
+
+| Layer | Choice | Reason |
+|---|---|---|
+| Repo | One Git repo with two folders: server/ and client/ (plain npm, no workspaces) | Simplest possible layout for beginners |
+| Language | JavaScript (ES modules), Node.js 20 LTS | Classic MERN, no TypeScript build complexity |
+| M - Database | MongoDB Atlas (free M0 cloud cluster) + Mongoose | Nothing to install locally. Atlas also gives backups |
+| E - Backend | Express.js, layered as routes, controller, service, model | Business logic lives in services so every AI finds it |
+| R - Frontend | React 18 + Vite, React Router, Tailwind CSS | Fast dev server and builds |
+| N - Runtime | Node.js 20 LTS | Runs the API |
+| Client state and data | TanStack Query (server data) + Zustand (small app state) | Less boilerplate than Redux |
+| Geo search | MongoDB 2dsphere index with $geoNear | Nearby restaurants and nearest riders, built in |
+| Validation | Zod on every request body and query | One validation style everywhere |
+| Auth | Phone OTP login, JWT access token (15 min) + refresh token (30 days, stored hashed), role middleware | Stateless and secure |
+| Realtime | Socket.IO (server and client) | Live orders, status updates, rider location |
+| Background jobs | node-cron sweep every 30 s (expire unaccepted orders, expire rider offers). OTP and token expiry via MongoDB TTL indexes | No Redis or queue needed for MVP |
+| Rate limit and security | helmet, cors (CLIENT_URL only), express-rate-limit, express-mongo-sanitize | Basic protection against abuse and NoSQL injection |
+| Payments | Razorpay Checkout (UPI, cards, netbanking, refunds, webhooks) | Standard for India |
+| OTP / SMS | MSG91 (DLT registered). In dev a fixed OTP is used | Cheaper for India |
+| Maps | Google Maps JavaScript, Places, Geocoding, Directions. Free alternative: Leaflet + OpenStreetMap | Address search, pin, tracking |
+| Push | Firebase Cloud Messaging (web push) | Order updates. P1 feature |
+| Images and files | Cloudinary (menu photos public, KYC documents private/authenticated) | Free tier, no server storage |
+| PWA | vite-plugin-pwa | Customer and rider web apps install like phone apps |
+| API docs | swagger-ui-express (OpenAPI) | Every AI can read the API contract |
+| Testing | Jest + Supertest + mongodb-memory-server | Tests run without any database install or Docker |
+| Hosting | DB: MongoDB Atlas. API: Render or Railway. Client: Vercel or Netlify. All deploy straight from GitHub | No containers needed |
+| Later | React Native (Expo) apps reusing the same API. Redis (Upstash) if scaling to many servers | Not in MVP |
+
+
+## System architecture
+
+*Architecture: React web app (customer, rider, restaurant, admin areas) -> Express API (REST + Socket.IO) -> MongoDB Atlas, cron jobs, Cloudinary, third-party services (Razorpay, Maps, MSG91, FCM).*
+
+**One React app, four areas.** To keep things simple the client is a single React app with route groups: / (customer), /restaurant, /rider, /admin. Login decides which area a user can enter based on role.
+
+
+# 4. Repository structure and environment
+
+```
+eatly/
+  AGENTS.md                  <- rules for OpenCode (auto-loaded)
+  .gitignore                 <- must include node_modules and .env
+  docs/
+    EATLY_MASTER_REFERENCE.pdf / .md
+    PROGRESS.md              <- living log, updated every session
+  server/                    <- Node + Express + Mongoose
+    package.json, .env.example
+    src/
+      server.js, app.js      <- start-up and Express app
+      config/                <- env, db connection, constants
+      middleware/            <- auth, role, validate, rateLimit, error
+      modules/<name>/        <- model.js routes.js controller.js
+                                service.js schema.js (zod)
+        auth users restaurants menu cart orders payments delivery
+        coupons reviews notifications admin settings uploads
+      realtime/socket.js     <- Socket.IO setup and rooms
+      jobs/sweeps.js         <- node-cron tasks
+      utils/                 <- money, geo, otp, asyncHandler
+      seed/seed.js           <- demo data
+    tests/
+  client/                    <- React + Vite + Tailwind
+    package.json, index.html, vite.config.js, .env.example
+    src/
+      main.jsx, App.jsx, routes.jsx
+      api/                   <- axios instance and API functions
+      store/                 <- zustand stores
+      components/            <- shared UI
+      lib/constants.js       <- enums (keep in sync with server)
+      areas/ customer/ restaurant/ rider/ admin/
+```
+
+
+## Environment variables (names only, never commit values)
+
+```
+server/.env
+  PORT=5000   NODE_ENV=development   CLIENT_URL=http://localhost:5173
+  MONGODB_URI=<Atlas connection string>
+  JWT_SECRET, JWT_REFRESH_SECRET
+  DEV_FIXED_OTP=123456            (development only)
+  RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
+  MSG91_AUTH_KEY, MSG91_TEMPLATE_ID
+  CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
+  GOOGLE_MAPS_API_KEY, FCM_PROJECT_ID, FCM_PRIVATE_KEY, FCM_CLIENT_EMAIL
+client/.env
+  VITE_API_URL=http://localhost:5000/api/v1
+  VITE_GOOGLE_MAPS_KEY, VITE_RAZORPAY_KEY_ID
+```
+
+
+# 5. Run it on your computer (no Docker)
+
+You only need three things installed. Everything else (database, images, payments) is a free online service.
+
+- **Node.js 20 LTS** from nodejs.org (this also installs npm).
+- **Git** from git-scm.com, and a free **GitHub** account for backup.
+- **OpenCode** and a code editor such as VS Code (optional but handy).
+
+
+## One-time database setup (MongoDB Atlas)
+
+- Create a free account at mongodb.com/atlas and create a free **M0** cluster (choose the Mumbai region for India).
+- **Database Access:** create a database user with a username and password. Save them.
+- **Network Access:** add your current IP. For development only you may allow 0.0.0.0/0. Restrict this before launch.
+- Click Connect, then Drivers, copy the connection string and paste it into server/.env as MONGODB_URI (replace the password placeholder).
+- If the server cannot connect, 9 times out of 10 it is the IP allow-list or a special character in the password (URL-encode it).
+
+
+## Daily commands (two terminals)
+
+```
+# Terminal 1 - API at http://localhost:5000
+cd server
+npm install        # first time only
+npm run seed       # creates demo admin, restaurants, customers, riders
+npm run dev        # starts with auto-restart (nodemon)
+
+# Terminal 2 - website at http://localhost:5173
+cd client
+npm install        # first time only
+npm run dev
+```
+
+
+## Save your work
+
+```
+git add .
+git commit -m "feat: short description"
+git push
+```
+
+> **Note for AI assistants:** the owner does not use Docker and is new to DevOps. Never suggest Docker, Kubernetes, local database installs or complex tooling. Give exact copy-paste commands, explain errors in plain language, and prefer free hosted services.
+
+
+# 6. Database schema (MongoDB + Mongoose)
+
+Collection names are lowercase plural. Every schema uses **timestamps: true**. All money is stored as **integers in paise** (Rs 1 = 100). Geo fields are GeoJSON Points: **coordinates = [longitude, latitude]** (longitude first!). Update this section before adding or changing schemas.
+
+| Collection | Main fields (embedded items shown in braces) |
+|---|---|
+| users | phone (unique), email, name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId] |
+| restaurants | owner (ref users), name, slug, description, phone, email, address {line1, city, pincode}, location Point (2dsphere), cuisines[], costForTwo, isVegOnly, logoUrl, coverUrl, status [pending, approved, rejected, suspended], rejectReason, isOpen, avgPrepTimeMin, commissionPct, packagingFee, minOrder, ratingAvg, ratingCount, hours[ {day, open, close, isClosed} ], documents[ {type [fssai, gst, pan, bank_proof, other], number, fileUrl, verified} ], bank {holderName, accountNoEncrypted, ifsc, upiId} |
+| menucategories | restaurant (ref), name, sortOrder, isActive |
+| menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
+| carts | user (ref, unique), restaurant (ref), items[ {menuItem, variantId, addons[], quantity, note} ] |
+| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, paymentMethod [online, cod], paymentStatus [pending, paid, failed, refunded, cod_pending, cod_collected], coupon (ref), instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, cancelledBy, cancelReason |
+| payments | order (ref), gateway, gatewayOrderId, gatewayPaymentId, amount, status, refundAmount, refundStatus, processedEventIds[] (for idempotency), rawWebhook |
+| riderprofiles | user (ref, unique), vehicleType, vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], kycDocs[], isOnline, location Point (2dsphere), lastSeenAt, bank/upi |
+| deliveries | order (ref), rider (ref), status, offers[ {rider, offeredAt, expiresAt, response} ], assignedAt, pickedUpAt, deliveredAt, distanceKm, earning |
+| coupons | code (unique), type [percent, flat], value, maxDiscount, minOrder, validFrom, validTo, usageLimit, perUserLimit, restaurant (nullable), isActive |
+| reviews | order (ref, unique), customer, restaurant, restaurantRating, riderRating, comment, restaurantReply |
+| notifications | user (ref), title, body, data, isRead |
+| payouts | partyType [restaurant, rider], party (ref), periodStart, periodEnd, gross, commission, taxes, net, status, reference |
+| settings | key (unique), value (mixed): fees, radius, default commission, timeouts, codEnabled |
+| otps | phone, otpHash, attempts, expiresAt (TTL index, auto-deleted) |
+| refreshtokens | user (ref), tokenHash, device, expiresAt (TTL index) |
+
+**Design rules:** orders store **snapshots** (item names, prices, address copied at order time) so later menu edits never change old orders. Use soft delete (deletedAt) for menu items and restaurants. Embed small data that is always read together (variants, add-ons, hours, documents, timeline); use references for large or independent data (orders, reviews, payments).
+
+
+## Required indexes
+
+- restaurants: location: 2dsphere, and (status, isOpen). riderprofiles: location: 2dsphere, and (isOnline, kycStatus).
+- orders: (customer, createdAt desc), (restaurant, status, createdAt), (rider, status). users: phone unique. menuitems: (restaurant, category).
+- otps and refreshtokens: TTL index on expiresAt.
+
+
+# 7. Order lifecycle
+
+| Status | Set by | Next | Notes |
+|---|---|---|---|
+| PAYMENT_PENDING | System | PLACED / PAYMENT_FAILED | Online payments only. Becomes PLACED on verified Razorpay webhook. |
+| PLACED | System | ACCEPTED / REJECTED / CANCELLED | Restaurant notified in real time. Auto-reject if no response in 3 min (configurable) and refund. |
+| ACCEPTED | Restaurant | PREPARING | Restaurant sets prep time. Rider search starts. |
+| PREPARING | Restaurant | READY | Customer sees status. |
+| READY | Restaurant | RIDER_ASSIGNED / PICKED_UP | Food ready for pickup. |
+| RIDER_ASSIGNED | System | PICKED_UP | Nearest online rider is offered the job, with timeout and fallback to next rider. |
+| PICKED_UP | Rider | DELIVERED | Live tracking starts. Pickup OTP optional. |
+| DELIVERED | Rider | (end) | Delivery OTP verified. Triggers rating prompt, earnings and settlement entries. |
+| CANCELLED | Customer / Admin / System | (end) | Customer can cancel only before ACCEPTED (free). Later cancellation needs admin and may be charged. |
+| REJECTED | Restaurant | (end) | Reason required. Automatic refund if paid. |
+| PAYMENT_FAILED | System | (end) | Cart is kept so the customer can retry. |
+
+- Every status change writes a row to **order_status_history** and emits a Socket.IO event to the customer, restaurant, rider and admin rooms.
+- Only valid transitions are allowed. Implement as a state machine with unit tests.
+- Payment webhooks must be **idempotent** (the same event twice must not double-process).
+
+
+# 8. Restaurant registration and approval flow
+
+- **Step 1 - Account:** owner signs up with phone OTP and chooses role Restaurant.
+- **Step 2 - Details:** restaurant name, cuisines, address with map pin, contact, photos, opening hours, veg-only flag.
+- **Step 3 - Documents:** FSSAI licence (mandatory), GST number if registered, PAN, bank account (for payouts), signature of agreement, sample menu.
+- **Step 4 - Submit:** status = PENDING. Restaurant sees a status screen and cannot take orders yet.
+- **Step 5 - Admin review:** admin opens documents, verifies details, sets commission %, then Approves or Rejects with a reason. Email/SMS sent.
+- **Step 6 - Go live:** after approval the owner adds menu items (at least one category and item) and switches the restaurant Open.
+- **Rejected** restaurants can edit and resubmit. **Suspended** restaurants disappear from customer search immediately.
+
+
+# 9. Business rules and pricing (configurable defaults)
+
+These are **assumed starting values**. All of them must live in the **settings** collection and be editable in the Admin panel, never hard-coded. Owner should confirm them.
+
+| Rule | Default |
+|---|---|
+| Commission | 20% of item subtotal per restaurant (admin can set per restaurant) |
+| Delivery fee | Rs 25 for first 3 km, plus Rs 8 per extra km. Free above a configurable order value (optional) |
+| Platform fee | Rs 5 per order |
+| Packaging fee | Set by each restaurant (per order) |
+| Taxes | GST on food, rate per item (default 5%). Fee GST handled per accounting advice |
+| Service radius | 8 km from restaurant to customer |
+| Minimum order | Rs 99 (per restaurant override allowed) |
+| Restaurant accept timeout | 3 minutes, then auto-reject and refund |
+| Rider offer timeout | 30 seconds per rider, then next nearest rider |
+| Rider earning | Rs 20 base + Rs 6 per km + bonuses |
+| Cancellation | Free before restaurant accepts. After that only by admin; may be charged |
+| Payout cycle | Weekly to restaurants and riders (bank/UPI), computed from delivered orders |
+| Cash on Delivery | Enabled by default, admin can disable per zone or globally |
+
+
+## Bill formula
+
+```
+subtotal    = sum(item price x qty, including variant and add-ons)
+discount    = coupon discount (capped by max_discount)
+taxes       = GST on (subtotal - discount) + GST on fees where applicable
+total       = subtotal - discount + delivery_fee + packaging_fee + platform_fee + taxes
+restaurant_payout = subtotal - discount_funded_by_restaurant - commission - commission_gst
+RULE: the server recalculates everything. Never trust prices sent by the app.
+```
+
+
+## India compliance checklist (confirm with a CA / lawyer before launch)
+
+- FSSAI licence number of every restaurant stored and shown on the restaurant page and invoice.
+- GST registration for Eatly as an e-commerce operator, GST-compliant invoices.
+- Razorpay business KYC; marketplace payouts to restaurants may need Razorpay Route or a nodal-style setup.
+- Privacy Policy, Terms of Service, Refund and Cancellation policy, Restaurant partner agreement, Rider agreement.
+- Consent and data handling aligned with India's DPDP Act 2023. Store KYC documents privately and encrypted.
+- SMS sender registration (DLT) for OTP messages in India; app store policies for Play Store and App Store.
+
+
+# 10. API reference (base path /api/v1)
+
+Response envelope for every endpoint: **{ success, data, error: { code, message }, meta }**. Lists use pagination (page, limit). Auth header: Bearer access token. Roles: C = customer, R = restaurant, D = rider, A = admin.
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| POST | /auth/otp/request | Public | Send OTP to phone (rate limited) |
+| POST | /auth/otp/verify | Public | Verify OTP, return access and refresh tokens |
+| POST | /auth/refresh | Public | Rotate refresh token |
+| POST | /auth/logout | Any | Revoke refresh token |
+| GET / PATCH | /users/me | Any | Get and update profile, FCM token |
+| CRUD | /users/me/addresses | C | Manage saved addresses |
+| GET | /restaurants?lat&lng&q&cuisine&veg&sort&page | C | Nearby restaurants with filters |
+| GET | /restaurants/:id | C | Restaurant details |
+| GET | /restaurants/:id/menu | C | Categories and items with variants and add-ons |
+| GET | /search?q&lat&lng | C | Search restaurants and dishes |
+| POST | /restaurant-portal/register | R | Create restaurant (PENDING) |
+| POST | /restaurant-portal/documents | R | Upload and attach documents |
+| GET / PATCH | /restaurant-portal/me | R | Own restaurant, status, open/close toggle |
+| CRUD | /restaurant-portal/menu/categories | R | Manage categories |
+| CRUD | /restaurant-portal/menu/items | R | Manage items, variants, add-ons, stock toggle |
+| PUT | /restaurant-portal/hours | R | Weekly timings |
+| GET | /restaurant-portal/orders?status | R | List orders |
+| POST | /restaurant-portal/orders/:id/accept / reject / preparing / ready | R | Order actions |
+| GET | /restaurant-portal/earnings | R | Sales, commission, payouts |
+| POST | /restaurant-portal/reviews/:id/reply | R | Reply to review |
+| GET / POST / PATCH / DELETE | /cart | C | View, add, update, clear cart |
+| POST | /coupons/validate | C | Validate coupon against cart |
+| POST | /orders/quote | C | Server-calculated bill breakdown |
+| POST | /orders | C | Place order (creates Razorpay order if ONLINE) |
+| POST | /payments/webhook/razorpay | Public (signed) | Payment events (verify signature, idempotent) |
+| GET | /orders and /orders/:id | C | History and details with timeline |
+| POST | /orders/:id/cancel | C | Cancel (rules in Section 9) |
+| POST | /orders/:id/review | C | Submit ratings |
+| GET | /orders/:id/track | C | Status and rider live location |
+| POST / DELETE | /favorites/:restaurantId | C | Toggle favourite |
+| POST | /rider/register and /rider/kyc | D | Rider signup and documents |
+| PATCH | /rider/status | D | Go online / offline |
+| POST | /rider/location | D | Location ping (also via socket) |
+| GET | /rider/offers and POST /rider/offers/:id/accept / decline | D | Delivery offers |
+| POST | /rider/deliveries/:id/reached / picked-up / delivered | D | Delivery steps (delivered needs OTP) |
+| GET | /rider/earnings | D | Earnings summary |
+| GET | /admin/dashboard | A | KPIs |
+| GET / PATCH | /admin/restaurants and /admin/restaurants/:id/approve / reject / suspend | A | Restaurant moderation |
+| GET / PATCH | /admin/riders and /admin/riders/:id/approve / reject / block | A | Rider moderation |
+| GET / POST | /admin/orders, /admin/orders/:id/refund / reassign / cancel | A | Order control |
+| CRUD | /admin/coupons, /admin/banners, /admin/zones | A | Marketing and zones |
+| GET / PUT | /admin/settings | A | Platform settings |
+| GET / POST | /admin/payouts | A | Generate and mark payouts |
+
+
+## Realtime (Socket.IO) events
+
+| Event | Direction | Payload / use |
+|---|---|---|
+| order:new | server to restaurant room | New order with full details (plays alert sound) |
+| order:status | server to customer, restaurant, rider, admin | { orderId, status, at } |
+| rider:offer | server to rider | Delivery offer with pickup, drop, distance, earning, expiry |
+| rider:location | rider to server, then to customer | { lat, lng, heading } every 5-10 s during delivery |
+| order:cancelled | server to all parties | Reason and refund info |
+
+
+# 11. Screens list
+
+| App | Screens |
+|---|---|
+| Customer app | Splash, Onboarding, Login (OTP), Location picker, Home, Search, Restaurant list with filters, Restaurant detail and menu, Item customise sheet, Cart, Checkout and payment, Order placed, Live tracking, Orders list, Order detail, Profile, Addresses, Favourites, Coupons, Help, Ratings |
+| Rider app | Login, Registration and KYC, Pending approval, Home (online toggle), Offer pop-up, Active delivery (pickup then drop), OTP entry, Earnings, Order history, Profile |
+| Restaurant web | Login, Registration wizard, Documents, Approval status, Live orders board, Order history, Menu manager, Item editor, Timings, Offers, Earnings and payouts, Reviews, Settings |
+| Admin web | Login, Dashboard, Restaurants (pending / active), Restaurant review, Riders, Customers, Orders, Order detail, Coupons, Banners, Zones, Settings, Payouts, Reports, Support |
+
+
+# 12. Development roadmap
+
+Work in this order. Tick items in docs/PROGRESS.md, not here. Each phase ends with something that runs and can be demoed.
+
+| Phase | Goal | Deliverables |
+|---|---|---|
+| 0. Setup | Foundation | GitHub repo, server (Express + Mongoose connected to Atlas, /health route), client (Vite + React + Tailwind + Router), .env.example files, README with run steps, AGENTS.md, docs folder, seed script skeleton |
+| 1. Auth and users | People can log in | OTP request/verify (fixed OTP in dev), JWT + refresh, role middleware, profile, saved addresses, rate limiting, login screens |
+| 2. Restaurant onboarding | Restaurants can register | Registration wizard, document upload to Cloudinary, admin approve/reject (API + minimal admin screen), menu CRUD, hours, open/close |
+| 3. Customer discovery | Customers can browse | Location picker, home feed, nearby search (2dsphere), filters, restaurant page and menu, mobile-first design |
+| 4. Cart, checkout, payments | Customers can order | Cart, server-side quote, coupons, place order, Razorpay online + COD, webhook, refunds |
+| 5. Order flow | Restaurants can fulfil | Restaurant live orders board with sound, accept/reject/prepare/ready, status machine, Socket.IO, timeout sweeps, customer tracking page |
+| 6. Delivery | Riders can deliver | Rider area, KYC and approval, assignment (nearest online rider), live location, delivery OTP, earnings |
+| 7. Admin panel | Team can operate | Dashboard, order control, refunds, settings, coupons, banners, zones, payouts, reports |
+| 8. Engagement | Retention features | Reviews and ratings, favourites, reorder, web push notifications, invoices (PDF) |
+| 9. Launch | Production ready | Deploy (Atlas + Render/Railway + Vercel/Netlify), security review, tests, error monitoring (Sentry), Atlas backups, legal pages, pilot in one city |
+| Later | Growth | React Native (Expo) apps on the same API, Eatly Gold, wallet and referrals, scheduled and group orders, dine-in, grocery, restaurant ads, multi-city, Redis if scaling |
+
+
+# 13. Rules every AI must follow
+
+- **Read first:** this document, then docs/PROGRESS.md, then look at the actual repo. Trust the code over the log if they differ, and report the difference.
+- **Do not change locked decisions** (stack, schema, API conventions) without the owner's approval and a new entry in the Decisions Log. **Do not add** Docker, TypeScript, Redis, microservices or new frameworks.
+- **One task at a time.** Work on the next unchecked roadmap item. Do not rewrite finished modules or reformat unrelated files.
+- **Code style:** JavaScript ES modules (import/export), async/await, one asyncHandler wrapper for routes. Keep the layering: routes, then controller (thin), then service (all business logic), then model.
+- **Money in integer paise.** Times in UTC. Never use floats for money. GeoJSON order is [longitude, latitude].
+- **Server is the source of truth** for prices, totals, discounts and order status. Never trust client-sent amounts.
+- **Security:** validate every input with Zod, auth and role middleware on every protected route, rate limit OTP and login, hash OTPs, helmet, CORS limited to CLIENT_URL, express-mongo-sanitize, never log secrets, encrypt bank account numbers, KYC documents private.
+- **Payments:** verify Razorpay signatures, make webhooks idempotent (track processedEventIds), keep an audit trail.
+- **Tests** are required for: price calculation, coupon rules, order state transitions, payment webhook, auth and role middleware.
+- **Mongoose changes:** update Section 6 first. Never make destructive changes to existing data without a one-off migration script and the owner's OK.
+- **Git:** small commits with clear messages (feat:, fix:, chore:). Never commit .env or keys. Keep both .env.example files current.
+- **Beginner-friendly help:** the owner is new to DevOps. Give exact commands, explain errors in plain words, and say which terminal or folder to run them in.
+- **Be honest:** if something is not finished or not tested, say so in the progress log. Do not mark items done unless they run.
+- **Finish every session** by updating docs/PROGRESS.md (template in Section 14).
+
+
+# 14. Progress log and handoff template
+
+The live version of this table is **docs/PROGRESS.md**. Copy the template below into that file. Each AI appends a new session entry at the end of its work.
+
+
+## Phase checklist (copy into PROGRESS.md)
+
+```
+[ ] Phase 0  Setup          [ ] Phase 5  Order flow
+[ ] Phase 1  Auth & users   [ ] Phase 6  Delivery
+[ ] Phase 2  Restaurant     [ ] Phase 7  Admin panel
+[ ] Phase 3  Discovery      [ ] Phase 8  Engagement
+[ ] Phase 4  Cart/payments  [ ] Phase 9  Launch
+```
+
+
+## Session entry format
+
+```
+## Session N - YYYY-MM-DD - <AI / model used>
+Done:         <bullet list with file paths>
+In progress:  <what is half-done and its exact state>
+Deviations:   <anything different from the Master Reference, and why>
+Bugs / TODO:  <known problems>
+How to run:   <commands, new env vars, migrations to apply>
+NEXT STEP:    <the single most important next task>
+```
+
+
+## Log
+
+| # | Date | AI / tool | Summary | Next step |
+|---|---|---|---|---|
+| 0 | 15 Oct 2026 | Owner + Claude | Master reference written. No code yet. | Phase 0: scaffold server and client |
+| 1 |  |  |  |  |
+| 2 |  |  |  |  |
+| 3 |  |  |  |  |
+| 4 |  |  |  |  |
+
+
+# 15. Testing and quality gates
+
+- Every phase must pass: server starts, client builds (npm run build), lint, tests, and a manual demo of the phase goal.
+- **Seed script** (npm run seed) creates: 1 admin, 3 approved restaurants with menus near the launch city, 2 customers, 2 riders, sample coupons. Any AI can run it to test quickly.
+- **Dev mode:** OTP is always **123456** (DEV_FIXED_OTP) and payments use Razorpay **test** keys. This must be impossible in production (check NODE_ENV).
+- Tests use **mongodb-memory-server**, so no database install is needed to run them.
+- Keep Swagger docs at /api-docs in sync with the API.
+
+
+# 16. Prompts to copy and paste
+
+
+## Master prompt (start of every new AI session)
+
+> You are a senior full-stack engineer joining an in-progress project called **EATLY**, a food ordering and delivery marketplace for India (like Zomato and Swiggy) with four actors: customers, restaurants, delivery partners and admins. The stack is **MERN** (MongoDB Atlas + Mongoose, Express, React with Vite and Tailwind, Node 20), JavaScript only, **no Docker**. The owner is a beginner, so give exact commands and plain explanations. Before writing any code: (1) read docs/EATLY_MASTER_REFERENCE (the full spec), (2) read docs/PROGRESS.md to see what is already built, (3) inspect the repository and confirm the real state matches the log. Follow the locked stack, database schema, API conventions and coding rules exactly. Do not redesign or rewrite finished work. Continue with the NEXT STEP in PROGRESS.md unless I say otherwise. Work in small steps, run the code and tests, and commit often. If anything in the spec conflicts with the code, tell me before changing either. At the end of the session, update docs/PROGRESS.md.
+
+
+## Handoff prompt (when an AI is about to hit its limit)
+
+> Handoff time. Write a summary for the next AI and append it to docs/PROGRESS.md using the session entry format: what is completed (with file paths), what is in progress and its exact state, any deviations from the Master Reference, known bugs and TODOs, the commands to run, new environment variables, and the single most important next step. Then give me the exact git commands to commit and push.
+
+
+## Phase 0 starter prompt (use this first)
+
+> Read docs/EATLY_MASTER_REFERENCE and complete **Phase 0 only**: create the server/ folder (Express, Mongoose connected to MongoDB Atlas via MONGODB_URI, /api/v1/health route, helmet, cors, error middleware, nodemon dev script, folder layout from Section 4) and the client/ folder (Vite + React + Tailwind + React Router with empty customer, restaurant, rider and admin areas). Add .env.example files, .gitignore, a README with run steps, and AGENTS.md. Run both and show me they work, then write the first entry in docs/PROGRESS.md.
+
+
+## AGENTS.md template (put in repo root)
+
+```
+# Eatly - agent instructions
+Eatly is a Zomato/Swiggy-style food delivery marketplace (India).
+Always read first: docs/EATLY_MASTER_REFERENCE.md and docs/PROGRESS.md.
+Stack is locked: MERN. server/ = Node 20 + Express + Mongoose (MongoDB
+Atlas). client/ = React + Vite + Tailwind (PWA). Socket.IO, Razorpay.
+JavaScript ES modules only. NO Docker, NO TypeScript, NO Redis (for now).
+Rules: money in integer paise; GeoJSON [lng, lat]; server computes all
+prices; validate input with Zod; auth + role middleware on every
+protected route; idempotent payment webhooks; small commits; never
+commit secrets. Owner is a beginner: give exact commands.
+Before finishing any session: update docs/PROGRESS.md (what was done,
+files, how to run, bugs, NEXT STEP).
+```
+
+
+# 17. Decisions log and open questions
+
+
+## Decisions made
+
+| Date | Decision | By |
+|---|---|---|
+| 15 Oct 2026 | Product name: Eatly. Marketplace model with self-registering restaurants. | Owner |
+| 15 Oct 2026 | v1.0 proposed NestJS + PostgreSQL + Docker + React Native. **Superseded by v1.1.** | Claude |
+| 15 Oct 2026 | **Stack changed to MERN** (MongoDB Atlas, Express, React + Vite, Node). **No Docker.** JavaScript only. | Owner |
+| 15 Oct 2026 | Customer and rider apps are React PWAs first. Native apps (React Native) later, using the same API. | Claude (owner to confirm) |
+| 15 Oct 2026 | No Redis in MVP. Use cron sweeps and MongoDB TTL indexes. | Claude |
+| 15 Oct 2026 | India-first: INR, UPI, GST, FSSAI. | Assumed |
+|  |  |  |
+|  |  |  |
+
+
+## Open questions for the owner
+
+- Which **city** will you launch in first? (Affects service radius, zones and restaurant onboarding.)
+- Is a **website that installs like an app (PWA)** acceptable for launch, or must customers get a Play Store / App Store app from day one?
+- Own delivery fleet, third-party riders, or restaurants deliver themselves at first?
+- Allow **Cash on Delivery** from day one?
+- Languages: English only, or Hindi and Gujarati as well?
+- Brand: logo, colours, domain name (e.g. eatly.in) and support email/phone.
+- Budget for Google Maps, SMS (MSG91) and Razorpay fees. Use free Leaflet + OpenStreetMap maps for the MVP?
+- Commission and fee values in Section 9: confirm or change.
+
+*End of document. Keep this file safe and share it with every AI assistant at the start of each session.*
