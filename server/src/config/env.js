@@ -26,6 +26,10 @@ export const env = {
 
   bankEncryptionKey: process.env.BANK_ENCRYPTION_KEY || '',
 
+  razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+  razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
+  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
 };
 

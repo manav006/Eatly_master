@@ -6,6 +6,7 @@ import { User } from '../modules/users/model.js';
 import { Restaurant } from '../modules/restaurants/model.js';
 import { MenuCategory, MenuItem } from '../modules/menu/model.js';
 import { ensureDefaultSettings } from '../modules/settings/service.js';
+import { Coupon } from '../modules/coupons/model.js';
 
 const SEED_CENTER = { lat: 22.3072, lng: 73.1812, label: 'Vadodara, Gujarat' };
 
@@ -267,6 +268,56 @@ async function seedRestaurants() {
   }
 }
 
+async function seedCoupons() {
+  const pizza = await Restaurant.findOne({ slug: 'pizza-junction' }).select('_id');
+  const coupons = [
+    {
+      code: 'WELCOME10',
+      type: 'percent',
+      value: 10,
+      maxDiscount: 5000,
+      minOrder: 19900,
+      validFrom: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      validTo: new Date(Date.now() + 120 * 24 * 60 * 60 * 1000),
+      usageLimit: 0,
+      perUserLimit: 0,
+      restaurant: null,
+      isActive: true,
+    },
+    {
+      code: 'FLAT50',
+      type: 'flat',
+      value: 5000,
+      maxDiscount: null,
+      minOrder: 29900,
+      validFrom: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      validTo: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+      usageLimit: 100,
+      perUserLimit: 1,
+      restaurant: null,
+      isActive: true,
+    },
+    {
+      code: 'PIZZA20',
+      type: 'percent',
+      value: 20,
+      maxDiscount: 10000,
+      minOrder: 24900,
+      validFrom: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      validTo: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+      usageLimit: 0,
+      perUserLimit: 0,
+      restaurant: pizza ? pizza._id : null,
+      isActive: true,
+    },
+  ];
+
+  for (const data of coupons) {
+    await Coupon.findOneAndUpdate({ code: data.code }, { $set: data }, { upsert: true });
+    console.log(`[seed] coupon     ${data.code.padEnd(12)} ${data.type === 'percent' ? `${data.value}% off` : `Rs ${data.value / 100} off`}`);
+  }
+}
+
 async function run() {
   console.log('[seed] Eatly seed script.');
 
@@ -278,7 +329,7 @@ async function run() {
   await connectDatabase();
 
   await ensureDefaultSettings();
-  console.log('[seed] Settings: serviceRadiusKm=8, minOrder=9900 paise, defaultCommissionPct=20');
+  console.log('[seed] Settings: serviceRadiusKm=8, minOrder=9900 paise, delivery base Rs 25 (3 km) + Rs 8/km, platform fee Rs 5, codEnabled=true');
 
   for (const data of DEMO_USERS) {
     const user = await User.findOneAndUpdate(
@@ -290,6 +341,7 @@ async function run() {
   }
 
   await seedRestaurants();
+  await seedCoupons();
 
   await mongoose.disconnect();
 

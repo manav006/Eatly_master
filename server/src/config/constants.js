@@ -35,3 +35,31 @@ export const WEEKDAYS = [
 
 export const DEFAULT_COMMISSION_PCT = 20;
 export const DEFAULT_GST_PCT = 5;
+
+export const ORDER_STATUS = {
+  PAYMENT_PENDING: 'PAYMENT_PENDING',
+  PLACED: 'PLACED',
+  ACCEPTED: 'ACCEPTED',
+  PREPARING: 'PREPARING',
+  READY: 'READY',
+  RIDER_ASSIGNED: 'RIDER_ASSIGNED',
+  PICKED_UP: 'PICKED_UP',
+  DELIVERED: 'DELIVERED',
+  CANCELLED: 'CANCELLED',
+  REJECTED: 'REJECTED',
+  PAYMENT_FAILED: 'PAYMENT_FAILED',
+};
+
+export const PAYMENT_METHOD = {
+  ONLINE: 'online',
+  COD: 'cod',
+};
+
+export const PAYMENT_STATUS = {
+  PENDING: 'pending',
+  PAID: 'paid',
+  FAILED: 'failed',
+  REFUNDED: 'refunded',
+  COD_PENDING: 'cod_pending',
+  COD_COLLECTED: 'cod_collected',
+};

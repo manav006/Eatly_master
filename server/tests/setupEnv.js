@@ -5,3 +5,6 @@ process.env.DEV_FIXED_OTP = '123456';
 process.env.CLIENT_URL = 'http://localhost:5173';
 process.env.OTP_TTL_MINUTES = '5';
 process.env.OTP_MAX_ATTEMPTS = '5';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_dummykey';
+process.env.RAZORPAY_KEY_SECRET = 'test_key_secret';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'test_webhook_secret';

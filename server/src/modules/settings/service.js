@@ -4,6 +4,12 @@ export const DEFAULT_SETTINGS = {
   serviceRadiusKm: 8,
   minOrder: 9900,
   defaultCommissionPct: 20,
+  deliveryFeeBase: 2500,
+  deliveryFeeBaseKm: 3,
+  deliveryFeePerExtraKm: 800,
+  freeDeliveryAbove: 0,
+  platformFee: 500,
+  codEnabled: true,
 };
 
 export async function ensureDefaultSettings() {

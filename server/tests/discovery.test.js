@@ -121,7 +121,7 @@ describe('settings defaults', () => {
 
     await ensureDefaultSettings();
     const docs = await Setting.find({}).lean();
-    expect(docs).toHaveLength(3);
+    expect(docs).toHaveLength(Object.keys(DEFAULT_SETTINGS).length);
     expect(await getSetting('serviceRadiusKm')).toBe(8);
 
     await Setting.updateOne({ key: 'serviceRadiusKm' }, { $set: { value: 5 } });
