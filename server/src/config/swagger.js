@@ -26,9 +26,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.4.0',
+    version: '0.5.0',
     description:
-      'Food ordering and delivery marketplace API. Phase 3: customer discovery (nearby restaurants, menus, search, home feed).',
+      'Food ordering and delivery marketplace API. Phase 4: cart, coupons, quote, orders and Razorpay payments (customer role).',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -39,6 +39,10 @@ export const swaggerDocument = {
     { name: 'Restaurant portal' },
     { name: 'Admin' },
     { name: 'Discovery', description: 'Public customer endpoints - no login needed to browse' },
+    { name: 'Cart', description: 'Customer cart (Phase 4) - one cart per customer' },
+    { name: 'Coupons', description: 'Validate a coupon against the current cart' },
+    { name: 'Orders', description: 'Quote, place, list, view and cancel orders (customer role)' },
+    { name: 'Payments', description: 'Razorpay: webhook, checkout verify' },
   ],
   components: {
     securitySchemes: {
@@ -261,6 +265,130 @@ export const swaggerDocument = {
           sortOrder: { type: 'integer' },
           variants: { type: 'array', items: { $ref: '#/components/schemas/MenuVariant' } },
           addonGroups: { type: 'array', items: { $ref: '#/components/schemas/MenuAddonGroup' } },
+        },
+      },
+      CartLine: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          menuItem: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              isVeg: { type: 'boolean' },
+              imageUrl: { type: 'string' },
+            },
+          },
+          variant: { type: 'object', nullable: true, properties: { id: { type: 'string' }, name: { type: 'string' } } },
+          addons: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { id: { type: 'string' }, name: { type: 'string' }, price: { type: 'integer' } },
+            },
+          },
+          quantity: { type: 'integer', example: 2 },
+          note: { type: 'string' },
+          unitPrice: { type: 'integer', description: 'Paise (variant price replaces base, add-ons added)' },
+          lineTotal: { type: 'integer', description: 'Paise' },
+        },
+      },
+      CartView: {
+        type: 'object',
+        description: 'GET /cart returns null data when the cart is empty.',
+        properties: {
+          id: { type: 'string' },
+          restaurant: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              isOpen: { type: 'boolean' },
+              minOrder: { type: 'integer', description: 'Paise' },
+              packagingFee: { type: 'integer', description: 'Paise' },
+              avgPrepTimeMin: { type: 'integer' },
+            },
+          },
+          items: { type: 'array', items: { $ref: '#/components/schemas/CartLine' } },
+          unavailable: {
+            type: 'array',
+            description: 'Lines whose item/variant/addon is out of stock - must be removed before checkout.',
+            items: {
+              type: 'object',
+              properties: { cartItemId: { type: 'string' }, name: { type: 'string' } },
+            },
+          },
+          subtotal: { type: 'integer', description: 'Paise' },
+          itemCount: { type: 'integer' },
+        },
+      },
+      Bill: {
+        type: 'object',
+        description: 'All amounts in paise. total = (subtotal - discount) + deliveryFee + packagingFee + platformFee + taxes.',
+        properties: {
+          subtotal: { type: 'integer' },
+          discount: { type: 'integer' },
+          deliveryFee: { type: 'integer' },
+          packagingFee: { type: 'integer' },
+          platformFee: { type: 'integer' },
+          taxes: { type: 'integer', description: 'Per-item GST, prorated by the discounted share' },
+          total: { type: 'integer' },
+        },
+      },
+      Quote: {
+        type: 'object',
+        properties: {
+          restaurant: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, isOpen: { type: 'boolean' }, minOrder: { type: 'integer' } } },
+          address: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' }, line1: { type: 'string' } } },
+          items: { type: 'array', items: { type: 'object' } },
+          pricing: { $ref: '#/components/schemas/Bill' },
+          coupon: { type: 'object', nullable: true, properties: { code: { type: 'string' }, discount: { type: 'integer' } } },
+          distanceKm: { type: 'number' },
+          etaMinutes: { type: 'integer' },
+          minOrder: { type: 'integer' },
+          isMinOrderMet: { type: 'boolean' },
+          codEnabled: { type: 'boolean' },
+        },
+      },
+      Order: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          orderNo: { type: 'string', example: 'EATLY-20261018-A1B2C3D4' },
+          restaurant: { type: 'object', nullable: true, properties: { id: { type: 'string' }, name: { type: 'string' } } },
+          status: {
+            type: 'string',
+            enum: [
+              'PAYMENT_PENDING', 'PAYMENT_FAILED', 'PLACED', 'ACCEPTED', 'REJECTED',
+              'PREPARING', 'READY', 'RIDER_ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELLED',
+            ],
+          },
+          paymentMethod: { type: 'string', enum: ['cod', 'online'] },
+          paymentStatus: { type: 'string', enum: ['pending', 'cod_pending', 'paid', 'failed'] },
+          total: { type: 'integer', description: 'Paise' },
+          itemCount: { type: 'integer' },
+          placedAt: { type: 'string', format: 'date-time' },
+          items: { type: 'array', items: { type: 'object' }, description: 'Detail view only' },
+          pricing: { $ref: '#/components/schemas/Bill' },
+          address: { type: 'object', description: 'Detail view only - addressSnapshot' },
+          timeline: {
+            type: 'array',
+            description: 'Detail view only',
+            items: {
+              type: 'object',
+              properties: {
+                status: { type: 'string' },
+                by: { type: 'string' },
+                note: { type: 'string' },
+                at: { type: 'string', format: 'date-time' },
+              },
+            },
+          },
+          couponCode: { type: 'string', nullable: true },
+          instructions: { type: 'string' },
+          cancelReason: { type: 'string', nullable: true },
         },
       },
     },
@@ -912,6 +1040,253 @@ export const swaggerDocument = {
         security: bearer,
         parameters: [{ name: 'restaurantId', in: 'path', required: true, schema: { type: 'string' } }],
         responses: { 200: { description: 'Suspended restaurant' } },
+      },
+    },
+    '/cart': {
+      get: {
+        tags: ['Cart'],
+        summary: 'Get my cart (fresh menu prices, plus any unavailable lines)',
+        security: bearer,
+        responses: {
+          200: {
+            description: 'CartView, or data: null when the cart is empty',
+            content: {
+              'application/json': {
+                schema: envelope({ $ref: '#/components/schemas/CartView' }),
+              },
+            },
+          },
+          401: { description: 'Not authenticated' },
+        },
+      },
+    },
+    '/cart/items': {
+      post: {
+        tags: ['Cart'],
+        summary: 'Add an item (dedupes identical variant/add-on/note configurations)',
+        description:
+          'Variant price replaces the base price; add-on prices are added. Adding from another restaurant fails with 409 CART_RESTAURANT_MISMATCH.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['restaurantId', 'menuItemId', 'quantity'],
+                properties: {
+                  restaurantId: { type: 'string' },
+                  menuItemId: { type: 'string' },
+                  variantId: { type: 'string', nullable: true },
+                  addons: { type: 'array', items: { type: 'string' } },
+                  quantity: { type: 'integer', minimum: 1, maximum: 20 },
+                  note: { type: 'string', maxLength: 120 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Updated CartView' },
+          400: { description: 'Variant/add-on unavailable, min/max select violated' },
+          409: { description: 'CART_RESTAURANT_MISMATCH - clear the cart first' },
+        },
+      },
+    },
+    '/cart/items/{cartItemId}': {
+      patch: {
+        tags: ['Cart'],
+        summary: 'Change quantity (1-20)',
+        security: bearer,
+        parameters: [{ name: 'cartItemId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['quantity'], properties: { quantity: { type: 'integer', minimum: 1, maximum: 20 } } },
+            },
+          },
+        },
+        responses: { 200: { description: 'Updated CartView' }, 404: { description: 'Not found' } },
+      },
+      delete: {
+        tags: ['Cart'],
+        summary: 'Remove a line (the cart document is deleted when empty)',
+        security: bearer,
+        parameters: [{ name: 'cartItemId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated CartView or data: null' } },
+      },
+    },
+    '/cart/clear': {
+      post: {
+        tags: ['Cart'],
+        summary: 'Empty the whole cart',
+        security: bearer,
+        responses: { 200: { description: 'data: null' } },
+      },
+    },
+    '/coupons/validate': {
+      post: {
+        tags: ['Coupons'],
+        summary: 'Check a coupon code against my current cart',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['code'], properties: { code: { type: 'string', example: 'WELCOME10' } } },
+            },
+          },
+        },
+        responses: {
+          200: { description: '{ coupon: { code, type, value, maxDiscount, minOrder, restaurant, discount } }' },
+          400: {
+            description:
+              'COUPON_NOT_FOUND / COUPON_INACTIVE / COUPON_NOT_STARTED / COUPON_EXPIRED / COUPON_MIN_ORDER / COUPON_RESTAURANT / COUPON_USAGE_LIMIT / COUPON_USER_LIMIT',
+          },
+          404: { description: 'CART_EMPTY - nothing to validate against' },
+        },
+      },
+    },
+    '/orders/quote': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Price the current cart for a delivery address (no order is created)',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['addressId'],
+                properties: {
+                  addressId: { type: 'string' },
+                  couponCode: { type: 'string', example: 'WELCOME10' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Quote with pricing, distanceKm, etaMinutes, isMinOrderMet, codEnabled' },
+          400: { description: 'CART_EMPTY / CART_ITEM_UNAVAILABLE / OUT_OF_RADIUS / RESTAURANT_UNAVAILABLE' },
+          404: { description: 'ADDRESS_NOT_FOUND' },
+        },
+      },
+    },
+    '/orders': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Place an order (COD, or online which creates a Razorpay order first)',
+        description:
+          'COD goes straight to PLACED and clears the cart. Online goes to PAYMENT_PENDING and keeps the cart until payment is verified - POST /payments/{orderId}/verify or the Razorpay webhook finishes it.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['addressId', 'paymentMethod'],
+                properties: {
+                  addressId: { type: 'string' },
+                  paymentMethod: { type: 'string', enum: ['cod', 'online'] },
+                  couponCode: { type: 'string' },
+                  instructions: { type: 'string', maxLength: 200 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: '{ order: Order, payment: { keyId, orderId, amount } | null }' },
+          400: { description: 'MIN_ORDER_NOT_MET / COD_DISABLED / CART_ITEM_UNAVAILABLE / OUT_OF_RADIUS' },
+        },
+      },
+      get: {
+        tags: ['Orders'],
+        summary: 'List my orders (newest first, paginated)',
+        security: bearer,
+        parameters: [
+          { name: 'status', in: 'query', schema: { type: 'string' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 50 } },
+        ],
+        responses: { 200: { description: '{ items: Order[], meta: { page, limit, total, totalPages } }' } },
+      },
+    },
+    '/orders/{orderId}': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Order detail (only the owning customer can view it)',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Order with items, pricing, address and timeline' }, 404: { description: 'Not found' } },
+      },
+    },
+    '/orders/{orderId}/cancel': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Cancel my order (allowed while PAYMENT_PENDING, PAYMENT_FAILED or PLACED)',
+        description: 'If it was already paid, a full refund is started (processed in tests, manual when Razorpay is unconfigured).',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { reason: { type: 'string' } } },
+            },
+          },
+        },
+        responses: { 200: { description: 'Cancelled order' }, 400: { description: 'CANCEL_NOT_ALLOWED' }, 404: { description: 'Not found' } },
+      },
+    },
+    '/payments/{orderId}/verify': {
+      post: {
+        tags: ['Payments'],
+        summary: 'Verify a Razorpay checkout response and capture the payment (dev/local flow)',
+        description:
+          'Checks HMAC-SHA256(razorpay_order_id + "|" + razorpay_payment_id) against RAZORPAY_KEY_SECRET, then marks the order PLACED and clears the cart. Idempotent. Production flows are confirmed by the webhook instead.',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['razorpay_order_id', 'razorpay_payment_id', 'razorpay_signature'],
+                properties: {
+                  razorpay_order_id: { type: 'string', example: 'order_test_abc123' },
+                  razorpay_payment_id: { type: 'string', example: 'pay_test_abc123' },
+                  razorpay_signature: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: '{ id, orderNo, status }' },
+          400: { description: 'Signature mismatch or already handled' },
+          404: { description: 'Order not found' },
+        },
+      },
+    },
+    '/payments/webhook/razorpay': {
+      post: {
+        tags: ['Payments'],
+        summary: 'Razorpay webhook (payment.captured / payment.failed) - public, signature verified',
+        description:
+          'Signature is HMAC-SHA256 of the RAW body with RAZORPAY_WEBHOOK_SECRET. Events are de-duplicated by x-razorpay-event-id, so replays are safe.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object' } } },
+        },
+        responses: {
+          200: { description: '{ handled, duplicate? }' },
+          400: { description: 'RAW_BODY_MISSING / bad signature' },
+        },
       },
     },
   },

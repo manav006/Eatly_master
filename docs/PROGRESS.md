@@ -10,7 +10,7 @@ of its work. See `docs/EATLY_MASTER_REFERENCE.md` (Section 14) for the format.
 [x] Phase 1  Auth & users   [ ] Phase 6  Delivery
 [x] Phase 2  Restaurant     [ ] Phase 7  Admin panel
 [x] Phase 3  Discovery      [ ] Phase 8  Engagement
-[ ] Phase 4  Cart/payments  [ ] Phase 9  Launch
+[x] Phase 4  Cart/payments  [ ] Phase 9  Launch
 ```
 
 ## Sessions
@@ -285,6 +285,70 @@ No new env vars. Map/location uses free Leaflet + OpenStreetMap (no API key).
 NEXT STEP:
 - Begin **Phase 4 (Cart, checkout, payments)**: cart model + `/cart` CRUD, server-side quote (`POST /orders/quote`), coupons module, place order, Razorpay online + COD, idempotent webhook, refunds. Install the `razorpay` package then. Do NOT start Phase 5.
 
+## Session 5 - 2026-10-18 - opencode / big-pickle
+
+Done (Phase 4 - Cart, coupons, orders and payments, server + client; Phase 5 NOT started):
+- **Server** (committed earlier in this phase as `175430a`):
+  - `modules/cart/` - per-user cart (model, schema, service, controller, routes). `GET /cart` returns fresh menu prices plus an `unavailable[]` list; `POST /cart/items` dedupes identical variant/add-on/note configs and rejects another restaurant's item with 409 `CART_RESTAURANT_MISMATCH`; `PATCH`/`DELETE /cart/items/:cartItemId`, `POST /cart/clear`. All routes `authenticate` + `requireRole(CUSTOMER)`.
+  - `modules/orders/pricing.js` - `resolveCartItems` (variant price REPLACES base, add-ons added; out-of-stock lines go to `unavailable`), `requireUsableCart`, `computeBill`: `total = (subtotal - discount) + deliveryFee + packagingFee + platformFee + taxes`; per-item GST prorated by the discounted share; delivery = 2500 paise base (first 3 km) + 800/km extra, free above `freeDeliveryAbove`.
+  - `modules/orders/` - `stateMachine.js` (409 `INVALID_STATUS_TRANSITION`), quote (`POST /orders/quote` - hard errors CART_EMPTY/ADDRESS_NOT_FOUND/OUT_OF_RADIUS/RESTAURANT_UNAVAILABLE, returns `isMinOrderMet` + `codEnabled`), place (`POST /orders` - COD goes PLACED + clears cart, online goes PAYMENT_PENDING + keeps cart until paid), list/detail/cancel (`GET /orders`, `GET /orders/:orderId` owner-only, cancel allowed only from PAYMENT_PENDING/PAYMENT_FAILED/PLACED, paid orders refunded).
+  - `modules/coupons/` - percent/flat coupons with maxDiscount, minOrder, validFrom/To, usageLimit (counted from Order docs), perUserLimit, restaurant scope; `POST /coupons/validate` checks against the user's cart subtotal; codes `COUPON_NOT_FOUND/INACTIVE/NOT_STARTED/EXPIRED/MIN_ORDER/RESTAURANT/USAGE_LIMIT/USER_LIMIT`.
+  - `modules/payments/` - Payment model (unique per order, `processedEventIds[]` for idempotent webhooks), `razorpay.js` (real HMAC crypto always; **network faked only when `NODE_ENV=test`**; friendly 503 `RAZORPAY_NOT_CONFIGURED` when keys are missing), `POST /payments/webhook/razorpay` (raw-body HMAC via `express.json({ verify })` hook in `app.js`, event-id dedupe, replay-safe), `POST /payments/:orderId/verify` (checkout HMAC verify + capture for local dev), full/partial-safe refunds (`processed` in test env, `manual` note when unconfigured).
+  - `config/constants.js` (`ORDER_STATUS`, `PAYMENT_METHOD`, `PAYMENT_STATUS`), `config/env.js` (razorpay vars), `settings/service.js` defaults extended (`deliveryFeeBase 2500, deliveryFeeBaseKm 3, deliveryFeePerExtraKm 800, freeDeliveryAbove 0, platformFee 500, codEnabled true`), `seed/seed.js` seeds coupons **WELCOME10** (10% max 500, min 199), **FLAT50** (flat 50, min 299, usage 100, 1/user), **PIZZA20** (20% max 100, min 249, Pizza Junction only).
+  - Tests: `tests/helpers/phase4.js` + `cart.test.js` (12), `coupons.test.js` (7), `orders.test.js` (14 incl. state-machine units), `payments.test.js` (10); fixed `discovery.test.js` settings assertion for the extended defaults. **Full suite: 90 tests passing (9 suites), 43 of them new this phase.**
+- **Client** (this session):
+  - `api/cart.js` (cart CRUD, validate coupon, quote, place order, orders list/detail/cancel, payment verify), `lib/cartHooks.js` (`useCart` - enabled only for the customer role, retry false), `lib/razorpay.js` (script loader + `openRazorpayCheckout` promise: handler resolves, `payment.failed` and dismiss reject).
+  - `RestaurantPage.jsx` - Add buttons now call the API (simple items add directly, customisable items open the sheet); sheet gained quantity stepper (1-20), required-group enforcement (`minSelect` blocks the button), `maxSelect` disables extra checkboxes, note field, live line total; **409 mismatch asks "start a new cart?" then clears and re-adds**; 401 sends to `/login`; sticky "View cart" bar with count + subtotal.
+  - `CartPage.jsx` (qty steppers with delete at 1, unavailable-line removal block, item total, min-order gap banner, sticky checkout bar), `CheckoutPage.jsx` (address radio + manage link, coupon apply/remove with `COUPON_*` error handling, COD/Online radios, live quote bill breakdown, `isMinOrderMet`/closed-restaurant guards, online flow: place order -> Razorpay checkout -> `POST /payments/:orderId/verify` -> placed; dismiss keeps cart + "try again" note), `OrderPlacedPage.jsx`, `OrdersPage.jsx` (real list, status chips), `OrderDetailPage.jsx` (items, full bill, address, timeline, cancel button for cancellable statuses).
+  - `lib/format.js` - `statusChipClass`, `statusLabel`, `formatDateTime`; `components/BottomNav.jsx` - 5 tabs (Home, Search, **Cart with item-count badge**, Orders, Profile) with auth redirects; `routes.jsx` - `/cart`, `/checkout`, `/orders`, `/orders/placed/:orderId`, `/orders/:orderId` all behind `ProtectedRoute area="customer"`; `App.jsx` - `/cart` + `/checkout` added to `CUSTOMER_PATHS`.
+- **Swagger** `config/swagger.js` bumped to **v0.5.0**: tags Cart/Coupons/Orders/Payments, schemas `CartLine`, `CartView`, `Bill`, `Quote`, `Order`, and all 13 Phase 4 paths (39 paths total).
+- **Verified**: `npm test` (server) 90/90 green; `npm run build` (client) green; Swagger document loads.
+
+In progress:
+- Nothing half-done. Phase 4 is complete and committed (server `175430a`, client + docs this commit). Manual browser walk-through needs the owner (see flow below).
+
+Deviations:
+- **Added `POST /payments/:orderId/verify`** (not in the Section 10 API table): in local dev Razorpay webhooks cannot reach localhost, so the client verifies the checkout HMAC response itself and captures. The webhook stays the production source of truth; both paths are idempotent.
+- **No retry endpoint (`POST /orders/:id/pay`)**: Section 7 makes PAYMENT_FAILED terminal, so the kept cart is the retry path (test proves a new order can be placed after a failed one).
+- **Fees are not taxed**: GST is computed on item lines only; delivery/packaging/platform fees are untaxed. Written down as pending CA advice before launch.
+- **Known limitation**: abandoning the online payment window leaves a PAYMENT_PENDING order in history (it never auto-expires). Placing another online order creates a second order. A sweeper (Phase 5/9) can cancel stale ones.
+- Checkout defaults to **COD** (easiest to test by hand without Razorpay keys); the quote's `codEnabled` flag can hide it.
+- `/orders` and friends are now **protected** (they were a public placeholder in Phase 3), matching the spec's `C` (customer) access column.
+
+Bugs / TODO:
+- First `npm test` of a run can still fail with mongodb-memory-server "Instance failed to start within 10000ms"; re-run and it passes. Known since Session 2.
+- Online payment requires `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` in `server/.env` (names already in `.env.example`). Without them online checkout returns the friendly 503 `RAZORPAY_NOT_CONFIGURED` - use COD meanwhile.
+- Cart badge and quote update optimistically from API responses; if two devices share one account the other screen refreshes on next focus only.
+- Not implemented on purpose (later phases): live order tracking/sockets + restaurant-side order actions (Phase 5), rider flow (Phase 6), admin coupons/settings UI (Phase 7), reviews/favorites (Phase 8).
+
+How to run / test by hand:
+```
+# Terminal 1 (API)
+cd server
+npm install            # installs razorpay (added this phase)
+npm run seed           # re-seeds; now also prints the 3 seeded coupon codes
+npm run dev            # http://localhost:5000  (docs: /api-docs - Cart/Coupons/Orders/Payments tags)
+
+# Terminal 2 (web)
+cd client
+npm install
+npm run dev            # http://localhost:5173
+
+# Tests (server folder) - 90 tests
+npm test
+```
+Manual test flow (log in with `9000000002` / OTP `123456`):
+1. **Add to cart** - open Maharaja Thali -> tap "Add" on a simple item, or "Customise" on Paneer Tikka -> pick Half/Full, required add-ons, a quantity, note -> "Add to cart". A "View cart" bar and the bottom-nav Cart badge appear. Add from Pizza Junction next -> you get the "start a new cart?" prompt.
+2. **Cart** - `/cart`: steppers, remove, min-order gap banner, "Proceed to Checkout" (disabled until the gap is closed / unavailable items removed).
+3. **Checkout** - pick an address (Profile -> Addresses first if you have none), apply coupon `WELCOME10` (or `FLAT50`/`PIZZA20`), watch the live bill breakdown, place a **COD** order -> lands on "Order placed!".
+4. **Online payment** - only with Razorpay test keys in `server/.env`: choose "Pay online" -> Razorpay window -> success auto-verifies and the cart clears; closing the window keeps the cart with a "try again" note.
+5. **Orders** - bottom nav Orders -> list with status chips -> open one -> timeline, full bill, cancel button while it is still PLACED.
+6. **API smoke** (optional): `POST /api/v1/orders/quote` with `{"addressId":"..."}` using a Bearer token, or open `/api-docs` and use "Try it out".
+New env vars: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (optional for COD-only testing).
+
+NEXT STEP:
+- Begin **Phase 5 (Order flow, real time)**: Socket.IO (`realtime/socket.js`), restaurant-side order queue (`/restaurant-portal/orders` accept/preparing/ready + status transitions), customer live tracking (`/orders/:id/track`), and the order-state sweeps job. Do NOT start Phase 6.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -294,4 +358,4 @@ NEXT STEP:
 | 2 | 15 Oct 2026 | opencode / big-pickle | Phase 1 done: users/otps/refreshtokens models, phone-OTP auth (dev OTP 123456), JWT access + hashed refresh (rotate/logout), authenticate + requireRole, Zod validation, rate limiting, /users/me + address CRUD, Swagger at /api-docs, seed users, 15 Jest+Supertest tests passing, client login + protected routes + profile/addresses. | Phase 2: Restaurant onboarding |
 | 3 | 18 Oct 2026 | opencode / big-pickle | Phase 2 done: restaurants + menu models/indexes, Cloudinary uploads module, restaurant portal (register/documents/me/hours + menu CRUD), admin restaurant moderation, Swagger, Vadodara seed, 14 new tests (29 total), client restaurant wizard/status/menu/hours + admin review screens. | Phase 3: Customer discovery |
 | 4 | 18 Oct 2026 | opencode / big-pickle | Phase 3 done: settings module + getSetting, public discovery API ($geoNear list with filters/sort/pagination, detail, menu, search with all/restaurants/dishes type filter, home feed) with Swagger + 16 new tests (47 total), seed with ratings/closed/veg-only + printed map centre, client location picker (GPS + Nominatim + Leaflet pin), home, list with filters, search with Both/Restaurants/Dishes tabs, restaurant page with customise sheet, bottom nav, PWA (vite-plugin-pwa). | Phase 4: Cart, checkout, payments |
-| 5 |  |  |  |  |
+| 5 | 18 Oct 2026 | opencode / big-pickle | Phase 4 done: cart module, coupon rules, server-side quote (delivery/packaging/platform/GST maths), orders with state machine + cancel/refund, Razorpay wrapper (idempotent raw-body HMAC webhook + checkout verify), seeded coupons, Swagger v0.5.0, 43 new tests (90 total); client cart/checkout/orders pages, customise-sheet add flow with mismatch confirm, cart badge, Razorpay checkout. | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |
