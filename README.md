@@ -4,7 +4,7 @@ Food ordering and delivery marketplace for India (like Zomato and Swiggy) with f
 
 Stack: **MERN** - MongoDB Atlas + Mongoose, Express, React (Vite) + Tailwind, Node 20. JavaScript (ES modules) only. No Docker, no TypeScript, no Redis.
 
-> This is **Phase 0** (project setup). The customer, restaurant, rider and admin areas are empty placeholders on purpose.
+> Current state: **Phase 1** (auth and users). Phone-OTP login, JWT access + refresh tokens, profile and saved addresses work. Restaurant/Rider/Admin screens are still placeholders.
 
 ## Requirements
 
@@ -84,15 +84,34 @@ Expected response:
 
 `database` reads `connected` only after you add a valid `MONGODB_URI`. If it says `disconnected`, the API still works - fill in `server/.env` to connect.
 
+API documentation (Swagger UI): http://localhost:5000/api-docs
+
 ## Scripts
 
 | Folder | Command | What it does |
 |---|---|---|
 | server | `npm run dev` | Start API with auto-restart (nodemon) |
 | server | `npm start` | Start API once |
-| server | `npm run seed` | Seed demo data (skeleton in Phase 0) |
+| server | `npm run seed` | Create demo users (admin, customers, riders) |
+| server | `npm test` | Run the Jest + Supertest tests (no database install needed) |
 | client | `npm run dev` | Start the Vite dev server |
 | client | `npm run build` | Production build into `client/dist` |
+
+## Test Phase 1 (auth) by hand
+
+1. Make sure `server/.env` has a working `MONGODB_URI` (the login flow needs the database).
+2. Create the demo users (in the `server` folder):
+   ```
+   npm run seed
+   ```
+   It prints fixed phone numbers, for example the customer `+919000000002`.
+3. Start both apps (`npm run dev` in `server` and in `client`) and open http://localhost:5173.
+4. Click **Log in**. Enter a phone number such as `9000000002`. In development no SMS is sent - the OTP is always **123456** and is shown on screen.
+5. Enter `123456`. A brand-new number asks for your name; a seeded number goes straight in.
+6. You land on the customer home. Open **your name > Profile** to edit your details, and **Saved addresses** to add, edit, set a default, or delete an address.
+7. Try opening http://localhost:5173/admin as a customer - you should see the "Area not available for your role" message, not the admin panel.
+
+The dev OTP is controlled by `DEV_FIXED_OTP` in `server/.env` and is only used when `NODE_ENV` is not `production`.
 
 ## Troubleshooting
 

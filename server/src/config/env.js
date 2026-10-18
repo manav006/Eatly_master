@@ -8,6 +8,18 @@ export const env = {
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   mongodbUri: process.env.MONGODB_URI || '',
   devFixedOtp: process.env.DEV_FIXED_OTP || '123456',
+
+  jwtSecret: process.env.JWT_SECRET || 'eatly-dev-access-secret-change-me',
+  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'eatly-dev-refresh-secret-change-me',
+  accessTokenTtl: process.env.JWT_ACCESS_TTL || '15m',
+  refreshTokenTtlDays: Number(process.env.JWT_REFRESH_TTL_DAYS || 30),
+
+  otpTtlMinutes: Number(process.env.OTP_TTL_MINUTES || 5),
+  otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS || 5),
+
+  msg91AuthKey: process.env.MSG91_AUTH_KEY || '',
+  msg91TemplateId: process.env.MSG91_TEMPLATE_ID || '',
 };
 
 export const isProduction = env.nodeEnv === 'production';
+export const isTest = env.nodeEnv === 'test';

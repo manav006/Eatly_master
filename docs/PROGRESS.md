@@ -7,7 +7,7 @@ of its work. See `docs/EATLY_MASTER_REFERENCE.md` (Section 14) for the format.
 
 ```
 [x] Phase 0  Setup          [ ] Phase 5  Order flow
-[ ] Phase 1  Auth & users   [ ] Phase 6  Delivery
+[x] Phase 1  Auth & users   [ ] Phase 6  Delivery
 [ ] Phase 2  Restaurant     [ ] Phase 7  Admin panel
 [ ] Phase 3  Discovery      [ ] Phase 8  Engagement
 [ ] Phase 4  Cart/payments  [ ] Phase 9  Launch
@@ -70,12 +70,77 @@ No migrations to apply. New env vars: see `server/.env.example` and `client/.env
 NEXT STEP:
 - Begin **Phase 1 (Auth and users)**: add `otps`/`refreshtokens`/`users` models, OTP request/verify with `DEV_FIXED_OTP=123456` in dev, JWT access + refresh tokens, role middleware, `/users/me`, saved addresses, rate limiting, and the client login screen. First install the needed deps (zod, jsonwebtoken, express-rate-limit, express-mongo-sanitize) and update this log.
 
+## Session 2 - 2026-10-15 - opencode / big-pickle
+
+Done (Phase 1 - Auth and users only; Phase 2 NOT started):
+- **Models** (`server/src/modules/...`): `users/model.js` (`User` + embedded `addressSchema` with GeoJSON `location.coordinates = [lng, lat]`), `auth/model.js` (`Otp`, `RefreshToken`, both with TTL indexes on `expiresAt`). Phone is unique.
+- **Utils**: `utils/ApiError.js`, `utils/phone.js` (normalises to `+91XXXXXXXXXX`), `utils/otp.js` (6-digit generate + HMAC-SHA256 hash), `utils/token.js` (15-min JWT access token, opaque 30-day refresh token + sha256 hash helper).
+- **Middleware**: `middleware/auth.js` (`authenticate` verifies JWT + loads user; `requireRole(...roles)`), `middleware/validate.js` (Zod), `middleware/rateLimit.js` (OTP request 5/15min, auth 20/15min; skipped in tests).
+- **Auth module**: `auth/schema.js` (Zod), `auth/sms.service.js` (MSG91 stub; in dev logs and returns the fixed OTP, no SMS), `auth/service.js`, `auth/controller.js`, `auth/routes.js`:
+  - `POST /api/v1/auth/otp/request`, `POST /api/v1/auth/otp/verify`, `POST /api/v1/auth/refresh` (rotation), `POST /api/v1/auth/logout`.
+  - OTP: 5-min expiry, max 5 attempts, stored hashed. Dev uses `DEV_FIXED_OTP=123456` and logs that no SMS was sent.
+- **Users module**: `users/schema.js`, `users/service.js`, `users/controller.js`, `users/routes.js`:
+  - `GET/PATCH /api/v1/users/me` (name, email, avatarUrl, fcmToken), address CRUD under `/api/v1/users/me/addresses` (one default enforced).
+- **Swagger**: `config/swagger.js` + mounted `/api-docs` (UI) and `/api-docs.json` in `app.js`. Docs cover health, auth and users.
+- **app.js**: added `express-mongo-sanitize`, auth/users routers, Swagger. All responses use the `{ success, data, error, meta }` envelope.
+- **Tests** (`server/tests/`): `setupEnv.js`, `db.js`, `auth.test.js`, `users.test.js`, `middleware.test.js` using Jest + Supertest + mongodb-memory-server. **15 tests, all passing.** Config in `server/jest.config.cjs`; `npm test` uses `cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand`.
+- **Seed**: `seed/seed.js` creates/updates 1 admin, 2 customers, 2 riders with fixed phones (`+919000000001`..`+919000000005`) and prints them.
+- **Client** (`client/src/`):
+  - `api/client.js` - axios instance attaches the access token and refreshes once on 401 (queued), then retries; clears the session if refresh fails.
+  - `store/authStore.js` - Zustand persist store (`eatly-auth`) for user + tokens.
+  - `api/auth.js`, `api/users.js`, `lib/apiError.js`, `lib/constants.js` (`AREA_ROLES`, `areaPathForRole`).
+  - `pages/LoginPage.jsx` - mobile-first phone -> OTP -> name flow, shows the dev OTP.
+  - `components/ProtectedRoute.jsx` + `components/UnauthorizedArea.jsx` - role-gated routes.
+  - `areas/customer/ProfilePage.jsx` and `areas/customer/AddressesPage.jsx` (full address CRUD + set default).
+  - `routes.jsx` (adds `/login`, `/profile`, `/addresses`; all areas protected), `App.jsx` (auth-aware header, logout, refresh user on load).
+
+In progress:
+- Nothing half-done. Verified: server boots, `/api/v1/health` + `/api-docs.json` return 200, error envelopes correct, `npm test` green, `npm run build` (client) succeeds.
+
+Deviations:
+- **Refresh token is an opaque random string**, not a JWT (Section 6 table says "refresh token stored hashed", so opaque + sha256 hash fits best). Access token is a 15-min JWT as specified.
+- **OTP hash uses HMAC-SHA256 keyed with `JWT_SECRET`** (schema has only `otpHash`, no salt field). Fine for a 6-digit, 5-attempt, 5-min, rate-limited OTP.
+- **Dev OTP is returned in the API response** (`data.devOtp`) when `NODE_ENV !== production`, so the beginner can log in without SMS.
+- **Swagger spec is a plain JS object** in `config/swagger.js` (served with `swagger-ui-express`), not generated from JSDoc comments. Keeps the "no comments" rule and stays easy to read.
+- Added `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL_DAYS`, `OTP_TTL_MINUTES`, `OTP_MAX_ATTEMPTS`, `MSG91_*` to `config/env.js` (git-ignored values; `server/.env.example` already lists the secrets).
+- Swagger UI is mounted **before** `helmet()` so its inline assets are not blocked by the default CSP; API routes still get full helmet headers.
+- Rate limiters are **skipped when `NODE_ENV=test`** so tests are not throttled.
+
+Bugs / TODO:
+- No `server/.env` in the repo (by design), so the manual browser login flow needs the owner to add `MONGODB_URI` first. Logic is fully covered by the in-memory tests.
+- First `npm test` run downloads the mongodb-memory-server binary; on a slow link the first run can exceed the 10s instance-start timeout. Re-run if you see "Instance failed to start within 10000ms". Later runs are fast.
+- `npm install` in `server/` reports the mongodb-memory-server `postinstall` blocked by npm allow-scripts; the binary is downloaded lazily on first test run instead, which works.
+- Not implemented on purpose (later phases): SMS actually sending (MSG91), role-specific portals beyond the customer area.
+
+How to run / test by hand:
+```
+# Terminal 1
+cd server
+npm install
+copy .env.example .env   # paste a real Atlas MONGODB_URI
+npm run seed             # creates demo users, prints their phone numbers
+npm run dev              # API at http://localhost:5000, docs at /api-docs
+
+# Terminal 2
+cd client
+npm install
+copy .env.example .env
+npm run dev              # web app at http://localhost:5173
+
+# Tests (server folder)
+npm test
+```
+Manual login: open http://localhost:5173 -> Log in -> phone `9000000002` -> OTP `123456` -> land on customer home -> Profile / Saved addresses. Visit `/admin` as a customer to see the role block. New env vars: `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL_DAYS`, `OTP_TTL_MINUTES`, `OTP_MAX_ATTEMPTS` (all optional, sensible defaults).
+
+NEXT STEP:
+- Begin **Phase 2 (Restaurant onboarding)**: restaurant model + status flow, self-registration wizard (`/restaurant-portal/register`), document upload to Cloudinary, admin approve/reject API + minimal admin screen, menu category/item CRUD, weekly hours, open/close toggle. Install Cloudinary dependency then.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
 |---|---|---|---|---|
 | 0 | 15 Oct 2026 | Owner + Claude | Master reference written. No code yet. | Phase 0: scaffold server and client |
 | 1 | 15 Oct 2026 | opencode / big-pickle | Phase 0 done: server (Express+Mongoose, /api/v1/health, helmet, cors, error middleware, nodemon, Section 4 layout) and client (Vite+React+Tailwind+Router, 4 empty areas) scaffolded; .env.example, .gitignore, README, AGENTS.md added; both apps run. | Phase 1: Auth and users |
-| 2 |  |  |  |  |
+| 2 | 15 Oct 2026 | opencode / big-pickle | Phase 1 done: users/otps/refreshtokens models, phone-OTP auth (dev OTP 123456), JWT access + hashed refresh (rotate/logout), authenticate + requireRole, Zod validation, rate limiting, /users/me + address CRUD, Swagger at /api-docs, seed users, 15 Jest+Supertest tests passing, client login + protected routes + profile/addresses. | Phase 2: Restaurant onboarding |
 | 3 |  |  |  |  |
 | 4 |  |  |  |  |
