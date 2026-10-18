@@ -1,5 +1,10 @@
+import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import CustomerHome from './areas/customer/CustomerHome.jsx';
+import RestaurantsPage from './areas/customer/RestaurantsPage.jsx';
+import RestaurantPage from './areas/customer/RestaurantPage.jsx';
+import SearchPage from './areas/customer/SearchPage.jsx';
+import OrdersPage from './areas/customer/OrdersPage.jsx';
 import ProfilePage from './areas/customer/ProfilePage.jsx';
 import AddressesPage from './areas/customer/AddressesPage.jsx';
 import RestaurantHome from './areas/restaurant/RestaurantHome.jsx';
@@ -10,19 +15,32 @@ import LoginPage from './pages/LoginPage.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './components/NotFound.jsx';
 
+const LocationPicker = lazy(() => import('./areas/customer/LocationPicker.jsx'));
+
+function PageFallback() {
+  return <div className="p-8 text-center text-gray-400">Loading...</div>;
+}
+
 export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
 
+      {/* Customer discovery is public - no login needed to browse. */}
+      <Route path="/" element={<CustomerHome />} />
       <Route
-        path="/"
+        path="/location"
         element={
-          <ProtectedRoute area="customer">
-            <CustomerHome />
-          </ProtectedRoute>
+          <Suspense fallback={<PageFallback />}>
+            <LocationPicker />
+          </Suspense>
         }
       />
+      <Route path="/search" element={<SearchPage />} />
+      <Route path="/restaurants" element={<RestaurantsPage />} />
+      <Route path="/restaurants/:restaurantId" element={<RestaurantPage />} />
+      <Route path="/orders" element={<OrdersPage />} />
+
       <Route
         path="/profile"
         element={

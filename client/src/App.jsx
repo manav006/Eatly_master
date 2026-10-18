@@ -1,10 +1,18 @@
 import { useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppRoutes from './routes.jsx';
+import CustomerShell from './components/CustomerShell.jsx';
 import { useAuthStore } from './store/authStore.js';
 import { getMe } from './api/users.js';
 import { logout as logoutApi } from './api/auth.js';
 import { areaPathForRole } from './lib/constants.js';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 30 * 1000, refetchOnWindowFocus: false, retry: 1 },
+  },
+});
 
 const AREAS = [
   { to: '/', label: 'Customer' },
@@ -13,9 +21,16 @@ const AREAS = [
   { to: '/admin', label: 'Admin' },
 ];
 
-export default function App() {
+const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/profile', '/addresses'];
+
+function isCustomerPath(pathname) {
+  return CUSTOMER_PATHS.some((path) => (path === '/' ? pathname === '/' : pathname.startsWith(path)));
+}
+
+function AppInner() {
   const { user, accessToken, refreshToken, setUser, clearSession } = useAuthStore();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     if (!accessToken) return;
@@ -32,6 +47,14 @@ export default function App() {
     }
     clearSession();
     navigate('/login', { replace: true });
+  }
+
+  if (isCustomerPath(pathname)) {
+    return (
+      <CustomerShell>
+        <AppRoutes />
+      </CustomerShell>
+    );
   }
 
   return (
@@ -79,8 +102,16 @@ export default function App() {
       </main>
 
       <footer className="mx-auto max-w-5xl px-4 py-8 text-center text-xs text-gray-400">
-        Eatly &middot; Phase 2 restaurant onboarding
+        Eatly &middot; Customer discovery (Phase 3)
       </footer>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AppInner />
+    </QueryClientProvider>
   );
 }

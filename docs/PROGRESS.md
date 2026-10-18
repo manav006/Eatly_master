@@ -9,7 +9,7 @@ of its work. See `docs/EATLY_MASTER_REFERENCE.md` (Section 14) for the format.
 [x] Phase 0  Setup          [ ] Phase 5  Order flow
 [x] Phase 1  Auth & users   [ ] Phase 6  Delivery
 [x] Phase 2  Restaurant     [ ] Phase 7  Admin panel
-[ ] Phase 3  Discovery      [ ] Phase 8  Engagement
+[x] Phase 3  Discovery      [ ] Phase 8  Engagement
 [ ] Phase 4  Cart/payments  [ ] Phase 9  Launch
 ```
 
@@ -207,6 +207,84 @@ New env vars: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SEC
 NEXT STEP:
 - Begin **Phase 3 (Customer discovery)**: public `GET /restaurants?lat&lng&q&cuisine&veg&sort&page` using the `location` 2dsphere index, `GET /restaurants/:id`, `GET /restaurants/:id/menu`, `GET /search`, then the customer home feed, location picker, filters and restaurant detail screens. Do NOT start Phase 4+.
 
+## Session 4 - 2026-10-18 - opencode / big-pickle
+
+Done (Phase 3 - Customer discovery only; Phase 4 NOT started):
+- **Settings module** `server/src/modules/settings/`:
+  - `model.js` (`Setting`: unique `key` + mixed `value`), `service.js` (`DEFAULT_SETTINGS` = serviceRadiusKm 8, minOrder 9900 paise, defaultCommissionPct 20; `ensureDefaultSettings()` upserts them; `getSetting(key)` falls back to defaults when the collection is empty).
+  - `server/src/server.js` seeds defaults on startup (warning only if it fails); seed script also seeds them. Admin editing is a later phase (P0 in Phase 7), intentionally not built.
+- **Discovery endpoints** `server/src/modules/restaurants/discovery.{schema,service,controller,routes}.js`, mounted at `/api/v1` in `app.js` (public, no auth):
+  - `GET /restaurants?lat&lng&q&cuisine&veg&rating&sort&page&limit` - MongoDB `$geoNear` on the 2dsphere index, only `status=approved` within `serviceRadiusKm` (from settings). Returns `distanceKm`, `etaMinutes` (avgPrepTimeMin + travel at 20 km/h), `isOpen` (manual toggle AND today's hours, overnight windows handled). Closed restaurants still listed, flagged, and sorted last for every sort. Filters: `q` (name/cuisine regex, escaped), `cuisine` (exact, case-insensitive), `veg=true` (isVegOnly), `rating` (min ratingAvg). Sorts: relevance (nearest), rating, time, cost. Pagination in `meta { page, limit, total, totalPages, serviceRadiusKm }`.
+  - `GET /restaurants/:id?lat&lng` - details; **404 unless approved**; never exposes documents, bank, owner, email, phone, commissionPct or status (custom public serializer).
+  - `GET /restaurants/:id/menu` - active categories with items (soft-deleted skipped, inactive categories skipped, `isAvailable` kept so out-of-stock shows), variants and add-on groups.
+  - `GET /search?q&lat&lng&limit` - restaurants (name/cuisine) and dishes (item name, via nearby approved restaurant ids) returned **separately** as `{ restaurants, dishes }`; regex is escaped so `.*` in `q` is safe.
+  - `GET /home?lat&lng` - `{ cuisineChips (from nearby cuisines, top 12), topRated (open, ratingCount>0, top 6), fastest (open, top 6), banners: [] }`.
+  - New `server/src/utils/geo.js` (`haversineKm`, `round1`) for detail-page distance.
+- **Swagger** `config/swagger.js` bumped to v0.4.0: `Discovery` tag + all five public paths + `PublicRestaurant` schema.
+- **Seed** `seed/seed.js`: 3 restaurants now varied - Maharaja Thali (veg-only, rating 4.4/214, 20 min prep, open), Pizza Junction (4.1/156, 30 min, open), Biryani House (**closed**: `isOpen=false`, 4.5/321, 35 min). Different costForTwo, ratings and prep times so every filter/sort can be demoed. **Prints the map centre**: Vadodara, Gujarat lat=22.3072 lng=73.1812.
+- **Tests** `server/tests/discovery.test.js` (15 new tests): settings defaults + persistence, radius filtering (far/pending/suspended/rejected excluded), veg/rating/cuisine/q filters, rating/cost/time sorts with closed-last, radius from settings + pagination, public detail (no documents/bank/owner/email/commission leaks, 404 for pending/suspended/bad ids), menu skips deleted items and inactive categories but keeps `isAvailable=false`, 404 menu for unapproved, search restaurants+dishes separation + regex-safety, home feed shape (closed excluded from topRated/fastest). **Full suite: 46 tests passing.**
+- **Client** (`client/src/`):
+  - Deps added: `leaflet`, `@tanstack/react-query`, dev `vite-plugin-pwa`.
+  - `store/locationStore.js` - Zustand persist (`eatly-location`); `useCurrentLocation()` falls back to Vadodara centre so the app works before a pin is chosen. `api/geocode.js` - Nominatim (OpenStreetMap) search + reverse geocode. `api/discovery.js` - the five endpoints.
+  - `App.jsx` - QueryClientProvider; customer paths (`/`, `/location`, `/search`, `/restaurants*`, `/orders`, `/profile`, `/addresses`) render inside `CustomerShell` (mobile-first max-w-lg + `BottomNav`); other areas keep the Phase 2 header.
+  - `routes.jsx` - customer discovery routes are **public** (no login to browse); only `/profile` and `/addresses` still require login. LocationPicker is lazy-loaded (Leaflet 155 kB chunk).
+  - Components: `CustomerShell`, `BottomNav` (Home/Search/Orders/Profile), `LocationBar` (current area + Change), `RestaurantCard` (cover, closed overlay, PURE VEG badge, rating, ETA, distance, cost), `FilterSortBar` (veg only, rating 4+, sort select), `VegSymbol`, `Skeletons`, `States` (empty + error), `lib/hooks.js` (useDebouncedValue).
+  - Pages: `CustomerHome` (location bar, search box, cuisine chips, top rated, fastest, restaurants-near-you with load-more), `LocationPicker` (GPS permission, Nominatim address search with suggestions, Leaflet map with draggable pin / tap-to-move, reverse-geocoded label, saves to Zustand and best-effort creates a "Current" saved address when logged in), `RestaurantsPage` (filters + sort + cuisine chip from query string + load-more), `SearchPage` (debounced 300 ms suggestions, restaurants and dishes sections, out-of-stock labels), `RestaurantPage` (cover, rating, ETA, cuisines, cost, min order, sticky category tab bar that smooth-scrolls, veg symbol, bestseller, out-of-stock, customise bottom sheet with variants + add-ons, **add button disabled - "Adding to cart comes in Phase 4"**), `OrdersPage` placeholder ("No orders yet").
+  - PWA: `vite-plugin-pwa` in `vite.config.js` (manifest "Eatly", theme `#e23744`, standalone, 192/512 + maskable icons, autoUpdate SW, offline navigateFallback). Icons generated by `client/scripts/generate-icons.mjs` (pure-Node PNG writer, no deps) into `client/public/icon-192.png` + `icon-512.png`. Re-run with `node scripts/generate-icons.mjs` if you want to tweak the icon.
+  - `npm run build` succeeds (main chunk ~354 kB, LocationPicker chunk ~155 kB, SW precaches 11 entries).
+
+In progress:
+- Nothing half-done. Verified: 46 server tests pass, client builds, seed ran against Atlas, and all five endpoints were smoke-tested live (list radius/filters/sort, detail privacy, menu, search, home feed, 400 without lat/lng). Manual browser walk-through needs the owner (GPS/map interaction).
+
+Deviations:
+- Public discovery endpoints live in `modules/restaurants/discovery.*` (Section 4 lists the `restaurants` module) instead of new module folders; `/search` and `/home` are mounted from the same file at `/api/v1`. Additive only.
+- Customer discovery routes are public in the client (removed the customer `ProtectedRoute` guard from `/`); this follows the spec "no login needed to browse". Profile and addresses still require login.
+- `App.jsx` now switches layout: customer paths get `CustomerShell` + bottom nav (mobile-first); restaurant/rider/admin/login keep the previous desktop header. No visual change to non-customer areas.
+- ETA is an **estimate**: `avgPrepTimeMin + distance/20kmh`, no traffic. Fine for MVP; replace with Google Directions later if desired.
+- `getSetting` returns the documented defaults when the settings collection is empty, so tests and a fresh DB work before the first startup/seed inserts them.
+- Cuisine filter matches one cuisine exactly (case-insensitive); `q` is a substring match over name and cuisines. Multi-select cuisine is a P1 polish item.
+- Nominatim usage is light (debounced search + reverse geocode on pin drop), within the public usage policy for development. Add a server-side geocoding proxy with a proper User-Agent before launch.
+- The saved address created from the location picker uses label "Current" and line1 = the geocoded display name; city/pincode are left blank until an address form edit (Phase 1 address page can fill them).
+
+Bugs / TODO:
+- First `npm test` of a run can still fail with mongodb-memory-server "Instance failed to start within 10000ms"; re-run and it passes. Known since Session 2.
+- `client/.env` is needed for the dev server to reach the API (`VITE_API_URL=http://localhost:5000/api/v1`); without it the axios default is used, which is the same URL, so it works either way.
+- PWA installability is verified at build time (manifest + SW generated); the actual "Add to Home screen" step needs a phone/HTTPS or `npm run preview`.
+- Search suggestions query the API on every debounce tick (300 ms). Fine for MVP; consider min 2 chars (already) and caching later.
+- Item "Add" buttons without variants show "Add - Phase 4" and do nothing; customisable items open the sheet whose primary button is disabled on purpose. Phase 4 wires the cart.
+- Not implemented on purpose (later phases): cart/checkout/payments (Phase 4), orders live flow (Phase 5), banners content (admin Phase 7), Nominatim server proxy.
+
+How to run / test by hand:
+```
+# Terminal 1 (API)
+cd server
+npm install            # installs new deps (none added server-side this phase)
+npm run seed           # re-seeds restaurants: prints "Map centre ... lat=22.3072 lng=73.1812"
+npm run dev            # http://localhost:5000  (docs: /api-docs - Discovery tag)
+
+# Terminal 2 (web)
+cd client
+npm install            # installs leaflet, @tanstack/react-query, vite-plugin-pwa
+npm run dev            # http://localhost:5173
+
+# Tests (server folder) - 46 tests
+npm test
+
+# PWA preview (optional, client folder)
+npm run build && npm run preview    # http://localhost:4173 - installable "Eatly"
+```
+Manual test flow (no login needed to browse):
+1. Open http://localhost:5173 - you land on the customer home with a location bar (default Vadodara) and restaurant list. Bottom nav: Home, Search, Orders, Profile.
+2. **Location** - tap "Change": try "Use my current location (GPS)", or type an address (suggestions come from OpenStreetMap Nominatim), or tap/drag the pin on the Leaflet map. Confirm -> home reloads for that area. If logged in, a "Current" saved address appears under Profile -> Addresses.
+3. **Filters and sort** - open a cuisine chip from the home page or go to `/restaurants`: toggle "Veg only" (only Maharaja Thali appears), "Rating 4+" (drops Pizza Junction's 4.1), and change the sort (Relevance / Rating / Delivery time / Cost). Biryani House is closed: still listed, "Currently closed" overlay, always at the bottom.
+4. **Search** - type "biryani" (restaurant + dishes appear as you type), "paneer" (only dishes), "pizza". Try a weird query like `(.*` - it returns nothing but does not crash.
+5. **Restaurant page** - open Maharaja Thali: cover, 4.4 rating, ETA, cuisines, sticky category tabs (Thali / Starters / Breads & Rice) that scroll the page. Tap "Customise" on Paneer Tikka -> bottom sheet with Half/Full variants and add-ons; the add button is disabled ("Adding to cart comes in Phase 4").
+6. **API smoke** (optional): `http://localhost:5000/api/v1/restaurants?lat=22.3072&lng=73.1812&veg=true`, `/api/v1/home?lat=22.3072&lng=73.1812`, `/api/v1/search?q=biryani&lat=22.3072&lng=73.1812`.
+No new env vars. Map/location uses free Leaflet + OpenStreetMap (no API key).
+
+NEXT STEP:
+- Begin **Phase 4 (Cart, checkout, payments)**: cart model + `/cart` CRUD, server-side quote (`POST /orders/quote`), coupons module, place order, Razorpay online + COD, idempotent webhook, refunds. Install the `razorpay` package then. Do NOT start Phase 5.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -215,4 +293,5 @@ NEXT STEP:
 | 1 | 15 Oct 2026 | opencode / big-pickle | Phase 0 done: server (Express+Mongoose, /api/v1/health, helmet, cors, error middleware, nodemon, Section 4 layout) and client (Vite+React+Tailwind+Router, 4 empty areas) scaffolded; .env.example, .gitignore, README, AGENTS.md added; both apps run. | Phase 1: Auth and users |
 | 2 | 15 Oct 2026 | opencode / big-pickle | Phase 1 done: users/otps/refreshtokens models, phone-OTP auth (dev OTP 123456), JWT access + hashed refresh (rotate/logout), authenticate + requireRole, Zod validation, rate limiting, /users/me + address CRUD, Swagger at /api-docs, seed users, 15 Jest+Supertest tests passing, client login + protected routes + profile/addresses. | Phase 2: Restaurant onboarding |
 | 3 | 18 Oct 2026 | opencode / big-pickle | Phase 2 done: restaurants + menu models/indexes, Cloudinary uploads module, restaurant portal (register/documents/me/hours + menu CRUD), admin restaurant moderation, Swagger, Vadodara seed, 14 new tests (29 total), client restaurant wizard/status/menu/hours + admin review screens. | Phase 3: Customer discovery |
-| 4 |  |  |  |  |
+| 4 | 18 Oct 2026 | opencode / big-pickle | Phase 3 done: settings module + getSetting, public discovery API ($geoNear list with filters/sort/pagination, detail, menu, search, home feed) with Swagger + 15 new tests (46 total), seed with ratings/closed/veg-only + printed map centre, client location picker (GPS + Nominatim + Leaflet pin), home, list with filters, search, restaurant page with customise sheet, bottom nav, PWA (vite-plugin-pwa). | Phase 4: Cart, checkout, payments |
+| 5 |  |  |  |  |

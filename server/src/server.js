@@ -2,9 +2,17 @@ import http from 'node:http';
 import app from './app.js';
 import { env } from './config/env.js';
 import { connectDatabase, databaseState } from './config/db.js';
+import { ensureDefaultSettings } from './modules/settings/service.js';
 
 async function start() {
   await connectDatabase();
+
+  try {
+    await ensureDefaultSettings();
+    console.log('[server] Platform settings are in place (defaults inserted where missing).');
+  } catch (error) {
+    console.warn('[server] Could not seed default settings:', error.message);
+  }
 
   const server = http.createServer(app);
 

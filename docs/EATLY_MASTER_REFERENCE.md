@@ -576,6 +576,7 @@ files, how to run, bugs, NEXT STEP).
 | 15 Oct 2026 | Customer and rider apps are React PWAs first. Native apps (React Native) later, using the same API. | Claude (owner to confirm) |
 | 15 Oct 2026 | No Redis in MVP. Use cron sweeps and MongoDB TTL indexes. | Claude |
 | 15 Oct 2026 | India-first: INR, UPI, GST, FSSAI. | Assumed |
+| 18 Oct 2026 | **Maps for the MVP use free Leaflet + OpenStreetMap** (Nominatim for address search, OSM tile server) instead of Google Maps, in the customer location picker. No API key needed. Google Maps can replace it later (Section 3 already lists Leaflet as the free alternative). | Owner (requested Phase 3 with Leaflet/OSM) |
 |  |  |  |
 |  |  |  |
 

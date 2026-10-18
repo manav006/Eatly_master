@@ -26,8 +26,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.3.0',
-    description: 'Food ordering and delivery marketplace API. Phase 2: Restaurant onboarding and menus.',
+    version: '0.4.0',
+    description:
+      'Food ordering and delivery marketplace API. Phase 3: customer discovery (nearby restaurants, menus, search, home feed).',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -37,6 +38,7 @@ export const swaggerDocument = {
     { name: 'Uploads' },
     { name: 'Restaurant portal' },
     { name: 'Admin' },
+    { name: 'Discovery', description: 'Public customer endpoints - no login needed to browse' },
   ],
   components: {
     securitySchemes: {
@@ -156,6 +158,56 @@ export const swaggerDocument = {
           bank: { $ref: '#/components/schemas/Bank' },
         },
       },
+      PublicRestaurant: {
+        type: 'object',
+        description: 'Customer-safe restaurant view. Never contains documents, bank, owner or commission data.',
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string', example: 'Maharaja Thali' },
+          slug: { type: 'string' },
+          description: { type: 'string' },
+          address: {
+            type: 'object',
+            properties: {
+              line1: { type: 'string' },
+              city: { type: 'string' },
+              pincode: { type: 'string' },
+            },
+          },
+          location: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', example: 'Point' },
+              coordinates: { type: 'array', items: { type: 'number' }, example: [73.1812, 22.3072] },
+            },
+          },
+          cuisines: { type: 'array', items: { type: 'string' } },
+          costForTwo: { type: 'integer', description: 'Paise', example: 40000 },
+          isVegOnly: { type: 'boolean' },
+          logoUrl: { type: 'string' },
+          coverUrl: { type: 'string' },
+          avgPrepTimeMin: { type: 'integer' },
+          packagingFee: { type: 'integer' },
+          minOrder: { type: 'integer' },
+          ratingAvg: { type: 'number', example: 4.4 },
+          ratingCount: { type: 'integer', example: 214 },
+          hours: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                day: { type: 'string' },
+                open: { type: 'string', example: '09:00' },
+                close: { type: 'string', example: '23:00' },
+                isClosed: { type: 'boolean' },
+              },
+            },
+          },
+          distanceKm: { type: 'number', nullable: true, example: 1.2 },
+          etaMinutes: { type: 'integer', nullable: true, example: 32 },
+          isOpen: { type: 'boolean', description: 'Open right now (manual toggle AND today opening hours)' },
+        },
+      },
       MenuVariant: {
         type: 'object',
         properties: {
@@ -214,6 +266,90 @@ export const swaggerDocument = {
     },
   },
   paths: {
+    '/restaurants': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Nearby approved restaurants (public, no login)',
+        description:
+          'Uses MongoDB $geoNear on the 2dsphere index. Only status=approved restaurants within the service radius are returned. Closed restaurants are still listed, flagged isOpen=false and sorted last.',
+        parameters: [
+          { name: 'lat', in: 'query', required: true, schema: { type: 'number' }, example: 22.3072 },
+          { name: 'lng', in: 'query', required: true, schema: { type: 'number' }, example: 73.1812 },
+          { name: 'q', in: 'query', schema: { type: 'string' }, description: 'Name or cuisine text' },
+          { name: 'cuisine', in: 'query', schema: { type: 'string' }, example: 'Italian' },
+          { name: 'veg', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'rating', in: 'query', schema: { type: 'number' }, description: 'Minimum ratingAvg, e.g. 4' },
+          {
+            name: 'sort',
+            in: 'query',
+            schema: { type: 'string', enum: ['relevance', 'rating', 'time', 'cost'], default: 'relevance' },
+            description: 'relevance = nearest, time = delivery time, cost = cost for two low to high',
+          },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 50 } },
+        ],
+        responses: {
+          200: {
+            description:
+              'Paginated restaurants with distanceKm, etaMinutes and isOpen. Envelope: { success, data, error, meta: { page, limit, total, totalPages, serviceRadiusKm } }',
+          },
+          400: { description: 'Validation error (lat/lng required)' },
+        },
+      },
+    },
+    '/restaurants/{id}': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Restaurant details (public). Returns 404 unless status=approved.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'lat', in: 'query', schema: { type: 'number' }, description: 'Optional: adds distanceKm and etaMinutes' },
+          { name: 'lng', in: 'query', schema: { type: 'number' } },
+        ],
+        responses: {
+          200: { description: 'Restaurant' },
+          404: { description: 'Not found or not approved' },
+        },
+      },
+    },
+    '/restaurants/{id}/menu': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Active menu categories with items, variants and add-on groups (public)',
+        description: 'Soft-deleted items are skipped. Unavailable items are included with isAvailable=false.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Array of categories, each with its items' },
+          404: { description: 'Not found or not approved' },
+        },
+      },
+    },
+    '/search': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Search nearby restaurants by name/cuisine and dishes by name (public)',
+        parameters: [
+          { name: 'q', in: 'query', required: true, schema: { type: 'string' } },
+          { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 20 } },
+        ],
+        responses: { 200: { description: '{ restaurants: [...], dishes: [...] }' } },
+      },
+    },
+    '/home': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Home feed: cuisine chips, top rated, fastest delivery, banners (public)',
+        parameters: [
+          { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
+        ],
+        responses: {
+          200: { description: '{ cuisineChips, topRated, fastest, banners: [] }' },
+        },
+      },
+    },
     '/health': {
       get: {
         tags: ['Health'],

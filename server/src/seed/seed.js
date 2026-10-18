@@ -5,6 +5,9 @@ import { encryptValue } from '../utils/encryption.js';
 import { User } from '../modules/users/model.js';
 import { Restaurant } from '../modules/restaurants/model.js';
 import { MenuCategory, MenuItem } from '../modules/menu/model.js';
+import { ensureDefaultSettings } from '../modules/settings/service.js';
+
+const SEED_CENTER = { lat: 22.3072, lng: 73.1812, label: 'Vadodara, Gujarat' };
 
 const DEMO_USERS = [
   { phone: '+919000000001', name: 'Eatly Admin', role: 'admin', email: 'admin@eatly.test' },
@@ -30,6 +33,10 @@ const RESTAURANTS = [
     cuisines: ['Gujarati', 'North Indian', 'Thali'],
     costForTwo: 40000,
     isVegOnly: true,
+    isOpen: true,
+    avgPrepTimeMin: 20,
+    ratingAvg: 4.4,
+    ratingCount: 214,
     location: { type: 'Point', coordinates: [73.1812, 22.3072] },
     address: { line1: '1 Sayaji Ganj', city: 'Vadodara', pincode: '390001' },
     menu: [
@@ -68,6 +75,10 @@ const RESTAURANTS = [
     cuisines: ['Italian', 'Pizza', 'Fast Food'],
     costForTwo: 60000,
     isVegOnly: false,
+    isOpen: true,
+    avgPrepTimeMin: 30,
+    ratingAvg: 4.1,
+    ratingCount: 156,
     location: { type: 'Point', coordinates: [73.1905, 22.3155] },
     address: { line1: '12 Alkapuri Road', city: 'Vadodara', pincode: '390007' },
     menu: [
@@ -123,6 +134,10 @@ const RESTAURANTS = [
     cuisines: ['Mughlai', 'Biryani', 'North Indian'],
     costForTwo: 70000,
     isVegOnly: false,
+    isOpen: false,
+    avgPrepTimeMin: 35,
+    ratingAvg: 4.5,
+    ratingCount: 321,
     location: { type: 'Point', coordinates: [73.1725, 22.2988] },
     address: { line1: '44 Fatehgunj', city: 'Vadodara', pincode: '390002' },
     menu: [
@@ -188,13 +203,13 @@ async function seedRestaurants() {
           coverUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
           status: 'approved',
           rejectReason: '',
-          isOpen: true,
+          isOpen: spec.isOpen,
           commissionPct: 20,
-          avgPrepTimeMin: 25,
+          avgPrepTimeMin: spec.avgPrepTimeMin,
           packagingFee: 2000,
           minOrder: 9900,
-          ratingAvg: 4.2,
-          ratingCount: 120,
+          ratingAvg: spec.ratingAvg,
+          ratingCount: spec.ratingCount,
           hours: WEEK_HOURS,
           documents: [
             { type: 'fssai', number: '12345678901234', fileUrl: '', verified: true },
@@ -262,6 +277,9 @@ async function run() {
 
   await connectDatabase();
 
+  await ensureDefaultSettings();
+  console.log('[seed] Settings: serviceRadiusKm=8, minOrder=9900 paise, defaultCommissionPct=20');
+
   for (const data of DEMO_USERS) {
     const user = await User.findOneAndUpdate(
       { phone: data.phone },
@@ -275,6 +293,9 @@ async function run() {
 
   await mongoose.disconnect();
 
+  console.log('');
+  console.log('[seed] Map centre (paste these into the location picker):');
+  console.log(`[seed]   ${SEED_CENTER.label}  lat=${SEED_CENTER.lat}  lng=${SEED_CENTER.lng}`);
   console.log('');
   console.log('[seed] Done. Log in with OTP 123456 in development.');
   console.log('[seed] Demo phone numbers:');
