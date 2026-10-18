@@ -332,6 +332,12 @@ export const swaggerDocument = {
           { name: 'q', in: 'query', required: true, schema: { type: 'string' } },
           { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
           { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
+          {
+            name: 'type',
+            in: 'query',
+            schema: { type: 'string', enum: ['all', 'restaurants', 'dishes'], default: 'all' },
+            description: 'all = both sections, restaurants = only restaurants, dishes = only dishes',
+          },
           { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 20 } },
         ],
         responses: { 200: { description: '{ restaurants: [...], dishes: [...] }' } },

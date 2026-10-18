@@ -35,6 +35,7 @@ export const searchQuerySchema = z.object({
   q: z.string().trim().min(1, 'q is required').max(100),
   lat: latField,
   lng: lngField,
+  type: z.enum(['all', 'restaurants', 'dishes']).default('all'),
   limit: z.coerce.number().int().min(1).max(20).default(10),
 });
 

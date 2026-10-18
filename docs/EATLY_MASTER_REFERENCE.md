@@ -384,7 +384,7 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /restaurants?lat&lng&q&cuisine&veg&sort&page | C | Nearby restaurants with filters |
 | GET | /restaurants/:id | C | Restaurant details |
 | GET | /restaurants/:id/menu | C | Categories and items with variants and add-ons |
-| GET | /search?q&lat&lng | C | Search restaurants and dishes |
+| GET | /search?q&lat&lng&type | C | Search restaurants and dishes (type: all / restaurants / dishes) |
 | POST | /restaurant-portal/register | R | Create restaurant (PENDING) |
 | POST | /restaurant-portal/documents | R | Upload and attach documents |
 | GET / PATCH | /restaurant-portal/me | R | Own restaurant, status, open/close toggle |

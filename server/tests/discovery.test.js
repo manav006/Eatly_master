@@ -375,6 +375,34 @@ describe('GET /search', () => {
     expect(dishes.body.data.dishes[0].restaurantName).toBe('Spice Villa');
   });
 
+  test('type=restaurants and type=dishes return only that section', async () => {
+    const near = await seedRestaurant({ name: 'Spice Villa', cuisines: ['Indian'] });
+    await seedMenu(near);
+
+    const restaurantsOnly = await request(app).get(
+      `${API}/search?q=spice&type=restaurants&lat=${CENTER.lat}&lng=${CENTER.lng}`
+    );
+    expect(restaurantsOnly.body.data.restaurants.map((r) => r.name)).toEqual(['Spice Villa']);
+    expect(restaurantsOnly.body.data.dishes).toEqual([]);
+
+    const dishesOnly = await request(app).get(
+      `${API}/search?q=spice&type=dishes&lat=${CENTER.lat}&lng=${CENTER.lng}`
+    );
+    expect(dishesOnly.body.data.restaurants).toEqual([]);
+    expect(dishesOnly.body.data.dishes.map((d) => d.name)).toEqual([]);
+
+    const paneerDishes = await request(app).get(
+      `${API}/search?q=paneer&type=dishes&lat=${CENTER.lat}&lng=${CENTER.lng}`
+    );
+    expect(paneerDishes.body.data.restaurants).toEqual([]);
+    expect(paneerDishes.body.data.dishes.map((d) => d.name)).toEqual(['Paneer Butter Masala']);
+
+    const badType = await request(app).get(
+      `${API}/search?q=spice&type=shops&lat=${CENTER.lat}&lng=${CENTER.lng}`
+    );
+    expect(badType.status).toBe(400);
+  });
+
   test('regex special characters in q do not crash', async () => {
     await seedRestaurant({ name: 'Regex Safe Cafe' });
     const res = await request(app).get(

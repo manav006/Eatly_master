@@ -200,29 +200,34 @@ export async function getRestaurantMenu(id) {
   }));
 }
 
-export async function searchNearby({ q, lat, lng, limit }) {
+export async function searchNearby({ q, lat, lng, type = 'all', limit }) {
   const pattern = new RegExp(escapeRegex(q), 'i');
+  const wantRestaurants = type === 'all' || type === 'restaurants';
+  const wantDishes = type === 'all' || type === 'dishes';
+
   const { docs } = await nearbyApprovedDocs(lat, lng);
 
-  const restaurants = docs
-    .filter(
-      (doc) => pattern.test(doc.name) || (doc.cuisines || []).some((cuisine) => pattern.test(cuisine))
-    )
-    .map((doc) =>
-      toRestaurantView(doc, { distanceKm: round1(doc.distanceMeters / 1000) })
-    )
-    .slice(0, limit);
+  const restaurants = wantRestaurants
+    ? docs
+        .filter(
+          (doc) =>
+            pattern.test(doc.name) || (doc.cuisines || []).some((cuisine) => pattern.test(cuisine))
+        )
+        .map((doc) => toRestaurantView(doc, { distanceKm: round1(doc.distanceMeters / 1000) }))
+        .slice(0, limit)
+    : [];
 
   const nearbyIds = docs.map((doc) => doc._id);
   const restaurantNames = new Map(docs.map((doc) => [String(doc._id), doc.name]));
 
-  const dishDocs = nearbyIds.length
-    ? await MenuItem.find({
-        restaurant: { $in: nearbyIds },
-        deletedAt: null,
-        name: pattern,
-      }).limit(limit * 2)
-    : [];
+  const dishDocs =
+    wantDishes && nearbyIds.length
+      ? await MenuItem.find({
+          restaurant: { $in: nearbyIds },
+          deletedAt: null,
+          name: pattern,
+        }).limit(limit * 2)
+      : [];
 
   const dishes = dishDocs
     .map((item) => ({

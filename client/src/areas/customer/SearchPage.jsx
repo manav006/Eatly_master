@@ -9,10 +9,17 @@ import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
 import { formatPaise } from '../../lib/format.js';
 
+const SEARCH_TYPES = [
+  { value: 'all', label: 'Both' },
+  { value: 'restaurants', label: 'Restaurants' },
+  { value: 'dishes', label: 'Dishes' },
+];
+
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useCurrentLocation();
   const [text, setText] = useState(searchParams.get('q') || '');
+  const [type, setType] = useState(searchParams.get('type') || 'all');
   const debouncedText = useDebouncedValue(text, 300);
   const q = debouncedText.trim();
 
@@ -20,13 +27,15 @@ export default function SearchPage() {
     const next = new URLSearchParams(searchParams);
     if (q) next.set('q', q);
     else next.delete('q');
+    if (type !== 'all') next.set('type', type);
+    else next.delete('type');
     setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [q, type]);
 
   const query = useQuery({
-    queryKey: ['search', q, location.lat, location.lng],
-    queryFn: () => fetchSearch({ q, lat: location.lat, lng: location.lng, limit: 10 }),
+    queryKey: ['search', q, type, location.lat, location.lng],
+    queryFn: () => fetchSearch({ q, type, lat: location.lat, lng: location.lng, limit: 10 }),
     enabled: q.length >= 2,
   });
 
@@ -45,6 +54,19 @@ export default function SearchPage() {
           placeholder="Search restaurants or dishes..."
           className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm outline-none focus:border-eatly"
         />
+        <div className="mt-2 flex gap-2">
+          {SEARCH_TYPES.map((option) => (
+            <button
+              key={option.value}
+              onClick={() => setType(option.value)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                type === option.value ? 'bg-eatly text-white' : 'bg-gray-100 text-gray-600'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="px-4 py-4">
@@ -63,7 +85,7 @@ export default function SearchPage() {
           <ErrorState message="Search failed. Is the API running?" onRetry={() => query.refetch()} />
         ) : !hasResults ? (
           <EmptyState
-            title={`Nothing found for "${q}"`}
+            title={`No ${type === 'all' ? 'results' : type} found for "${q}"`}
             message="Check the spelling or try a cuisine like biryani or pizza."
           />
         ) : (
