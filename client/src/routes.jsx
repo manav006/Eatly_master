@@ -4,7 +4,11 @@ import CustomerHome from './areas/customer/CustomerHome.jsx';
 import RestaurantsPage from './areas/customer/RestaurantsPage.jsx';
 import RestaurantPage from './areas/customer/RestaurantPage.jsx';
 import SearchPage from './areas/customer/SearchPage.jsx';
+import CartPage from './areas/customer/CartPage.jsx';
+import CheckoutPage from './areas/customer/CheckoutPage.jsx';
 import OrdersPage from './areas/customer/OrdersPage.jsx';
+import OrderPlacedPage from './areas/customer/OrderPlacedPage.jsx';
+import OrderDetailPage from './areas/customer/OrderDetailPage.jsx';
 import ProfilePage from './areas/customer/ProfilePage.jsx';
 import AddressesPage from './areas/customer/AddressesPage.jsx';
 import RestaurantHome from './areas/restaurant/RestaurantHome.jsx';
@@ -39,7 +43,48 @@ export default function AppRoutes() {
       <Route path="/search" element={<SearchPage />} />
       <Route path="/restaurants" element={<RestaurantsPage />} />
       <Route path="/restaurants/:restaurantId" element={<RestaurantPage />} />
-      <Route path="/orders" element={<OrdersPage />} />
+
+      {/* Ordering needs a logged-in customer. */}
+      <Route
+        path="/cart"
+        element={
+          <ProtectedRoute area="customer">
+            <CartPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/checkout"
+        element={
+          <ProtectedRoute area="customer">
+            <CheckoutPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/orders"
+        element={
+          <ProtectedRoute area="customer">
+            <OrdersPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/orders/placed/:orderId"
+        element={
+          <ProtectedRoute area="customer">
+            <OrderPlacedPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/orders/:orderId"
+        element={
+          <ProtectedRoute area="customer">
+            <OrderDetailPage />
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         path="/profile"

@@ -21,7 +21,7 @@ const AREAS = [
   { to: '/admin', label: 'Admin' },
 ];
 
-const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/profile', '/addresses'];
+const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses'];
 
 function isCustomerPath(pathname) {
   return CUSTOMER_PATHS.some((path) => (path === '/' ? pathname === '/' : pathname.startsWith(path)));
@@ -102,7 +102,7 @@ function AppInner() {
       </main>
 
       <footer className="mx-auto max-w-5xl px-4 py-8 text-center text-xs text-gray-400">
-        Eatly &middot; Customer discovery (Phase 3)
+        Eatly &middot; Customer app (Phase 4)
       </footer>
     </div>
   );
