@@ -19,7 +19,19 @@ export const env = {
 
   msg91AuthKey: process.env.MSG91_AUTH_KEY || '',
   msg91TemplateId: process.env.MSG91_TEMPLATE_ID || '',
+
+  cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+  cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || '',
+  cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || '',
+
+  bankEncryptionKey: process.env.BANK_ENCRYPTION_KEY || '',
+
+  maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
 };
+
+export const cloudinaryConfigured = Boolean(
+  env.cloudinaryCloudName && env.cloudinaryApiKey && env.cloudinaryApiSecret
+);
 
 export const isProduction = env.nodeEnv === 'production';
 export const isTest = env.nodeEnv === 'test';

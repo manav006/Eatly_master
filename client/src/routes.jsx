@@ -5,6 +5,7 @@ import AddressesPage from './areas/customer/AddressesPage.jsx';
 import RestaurantHome from './areas/restaurant/RestaurantHome.jsx';
 import RiderHome from './areas/rider/RiderHome.jsx';
 import AdminHome from './areas/admin/AdminHome.jsx';
+import RestaurantReview from './areas/admin/RestaurantReview.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './components/NotFound.jsx';
@@ -56,10 +57,18 @@ export default function AppRoutes() {
         }
       />
       <Route
-        path="/admin/*"
+        path="/admin"
         element={
           <ProtectedRoute area="admin">
             <AdminHome />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/restaurants/:restaurantId"
+        element={
+          <ProtectedRoute area="admin">
+            <RestaurantReview />
           </ProtectedRoute>
         }
       />

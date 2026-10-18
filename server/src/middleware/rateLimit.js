@@ -30,3 +30,17 @@ export const authLimiter = rateLimit({
     meta: null,
   },
 });
+
+export const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: skipInTest,
+  message: {
+    success: false,
+    data: null,
+    error: { code: 'RATE_LIMITED', message: 'Too many uploads. Please wait a few minutes and try again.' },
+    meta: null,
+  },
+});

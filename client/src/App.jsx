@@ -79,7 +79,7 @@ export default function App() {
       </main>
 
       <footer className="mx-auto max-w-5xl px-4 py-8 text-center text-xs text-gray-400">
-        Eatly &middot; Phase 1 auth and users
+        Eatly &middot; Phase 2 restaurant onboarding
       </footer>
     </div>
   );

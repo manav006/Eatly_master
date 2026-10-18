@@ -9,6 +9,9 @@ import { swaggerDocument } from './config/swagger.js';
 import healthRoutes from './modules/health/health.routes.js';
 import authRoutes from './modules/auth/routes.js';
 import userRoutes from './modules/users/routes.js';
+import uploadRoutes from './modules/uploads/routes.js';
+import restaurantPortalRoutes from './modules/restaurants/routes.js';
+import adminRoutes from './modules/admin/routes.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -41,6 +44,9 @@ app.get('/', (req, res) => {
 app.use(`${API_PREFIX}/health`, healthRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
+app.use(`${API_PREFIX}/uploads`, uploadRoutes);
+app.use(`${API_PREFIX}/restaurant-portal`, restaurantPortalRoutes);
+app.use(`${API_PREFIX}/admin`, adminRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

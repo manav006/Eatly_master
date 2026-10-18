@@ -8,7 +8,7 @@ export const ROLES = {
 
 export const AREA_ROLES = {
   customer: [ROLES.CUSTOMER],
-  restaurant: [ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF],
+  restaurant: [ROLES.CUSTOMER, ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF],
   rider: [ROLES.RIDER],
   admin: [ROLES.ADMIN],
 };
@@ -19,3 +19,38 @@ export function areaPathForRole(role) {
   if (role === ROLES.ADMIN) return '/admin';
   return '/';
 }
+
+export const RESTAURANT_STATUS = {
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  SUSPENDED: 'suspended',
+};
+
+export const DOCUMENT_TYPES = [
+  { value: 'fssai', label: 'FSSAI licence', required: true },
+  { value: 'gst', label: 'GST certificate' },
+  { value: 'pan', label: 'PAN card' },
+  { value: 'bank_proof', label: 'Bank proof (cancelled cheque)' },
+];
+
+export const WEEKDAYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+];
+
+export function defaultHours() {
+  return WEEKDAYS.map((day) => ({ day, open: '09:00', close: '22:00', isClosed: false }));
+}
+
+export const STATUS_LABELS = {
+  pending: 'Pending review',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  suspended: 'Suspended',
+};

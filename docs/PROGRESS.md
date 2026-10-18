@@ -8,7 +8,7 @@ of its work. See `docs/EATLY_MASTER_REFERENCE.md` (Section 14) for the format.
 ```
 [x] Phase 0  Setup          [ ] Phase 5  Order flow
 [x] Phase 1  Auth & users   [ ] Phase 6  Delivery
-[ ] Phase 2  Restaurant     [ ] Phase 7  Admin panel
+[x] Phase 2  Restaurant     [ ] Phase 7  Admin panel
 [ ] Phase 3  Discovery      [ ] Phase 8  Engagement
 [ ] Phase 4  Cart/payments  [ ] Phase 9  Launch
 ```
@@ -135,6 +135,78 @@ Manual login: open http://localhost:5173 -> Log in -> phone `9000000002` -> OTP 
 NEXT STEP:
 - Begin **Phase 2 (Restaurant onboarding)**: restaurant model + status flow, self-registration wizard (`/restaurant-portal/register`), document upload to Cloudinary, admin approve/reject API + minimal admin screen, menu category/item CRUD, weekly hours, open/close toggle. Install Cloudinary dependency then.
 
+## Session 3 - 2026-10-18 - opencode / big-pickle
+
+Done (Phase 2 - Restaurant onboarding only; Phase 3 NOT started):
+- **Models** (Section 6):
+  - `server/src/modules/restaurants/model.js` - `Restaurant` with embedded `hours`, `documents` and `bank`; indexes: `location` 2dsphere + `(status, isOpen)`; unique `slug`.
+  - `server/src/modules/menu/model.js` - `MenuCategory` and `MenuItem` with embedded `variants` and `addonGroups`; index `menuitems: (restaurant, category)`.
+  - `server/src/config/constants.js` - added `RESTAURANT_STATUS`, `DOCUMENT_TYPES`, `WEEKDAYS`, `DEFAULT_COMMISSION_PCT`, `DEFAULT_GST_PCT`.
+- **Utils**: `utils/encryption.js` (AES-256-GCM encrypt/decrypt + `maskAccountNumber`), `utils/slug.js`.
+- **Uploads module** `server/src/modules/uploads/`: `cloudinary.service.js` (public image upload; private/authenticated document upload + `documentSignedUrl` 10-min temp links), `upload.js` (multer memoryStorage, 5 MB, jpg/png/webp/pdf only), `upload.middleware.js` (plain-word errors), `controller.js`, `routes.js`.
+  - `POST /api/v1/uploads/image` (public URL) and `POST /api/v1/uploads/document` (private, never a public URL). Auth + upload rate limit (60 / 15 min).
+- **Restaurant portal** `server/src/modules/restaurants/` (role `restaurant_owner`):
+  - `POST /register` (status pending, upgrades role to restaurant_owner; validate body with Zod), `POST /documents` (FSSAI required, GST/PAN/bank proof optional, bank account encrypted), `GET/PATCH /me` (edit + open/close; **cannot open unless approved**; editing a rejected restaurant resets it to pending), `PUT /hours`.
+  - `server/src/modules/menu/` - CRUD `/menu/categories` and `/menu/items` (variants, add-ons, prices in paise, isVeg, stock toggle, sortOrder, soft delete via `deletedAt`). Every query is scoped to the owner's own restaurant.
+- **Admin** `server/src/modules/admin/` (role `admin`):
+  - `GET /restaurants?status=&page=&limit=` (pagination in `meta`), `GET /restaurants/:id` (documents returned as temporary signed URLs), `PATCH /restaurants/:id/approve` (commissionPct default 20), `/reject` (reason required), `/suspend`.
+- **Swagger**: `config/swagger.js` extended (v0.3.0) with Uploads, Restaurant portal and Admin paths and Restaurant/Menu schemas.
+- **Seed** `seed/seed.js`: adds 3 `restaurant_owner` demo users and 3 approved restaurants near **Vadodara, Gujarat** (Maharaja Thali, Pizza Junction, Biryani House) with 3 categories and 9-10 items each, variants/add-ons on sample items, verified documents and an encrypted bank account. Ran successfully against Atlas.
+- **Tests** `server/tests/restaurant.test.js` (14 tests): registration + role upgrade + duplicate 409, ownership isolation (owner cannot edit another restaurant's menu), approval rules (cannot open while pending, can open after approval, rejected -> pending on edit), admin role protection + pagination + reject-reason required + suspend, menu CRUD + variants/add-ons + stock toggle + soft delete + category-not-empty, uploads file/type validation. **Full suite: 29 tests passing.**
+- **Client** (`client/src/`):
+  - `api/restaurant.js`, `api/uploads.js`, `api/admin.js`, `lib/format.js`, constants (status, document types, weekdays, labels).
+  - `components/ImageUpload.jsx`, `components/DocumentUpload.jsx`.
+  - Restaurant area: `areas/restaurant/RestaurantHome.jsx` (dispatcher), `RegistrationWizard.jsx` (4 steps: details, address + lat/lng + geolocation, documents + bank, review; also used to edit/resubmit), `ApprovalStatus.jsx` (pending/approved/rejected-with-reason/suspended), `RestaurantDashboard.jsx` (open/close switch), `MenuManager.jsx`, `MenuItemEditor.jsx`, `HoursEditor.jsx`.
+  - Admin area: `areas/admin/AdminHome.jsx` (tabs Pending/Approved/Suspended/Rejected + pagination), `areas/admin/RestaurantReview.jsx` (details, documents with signed links, approve w/ commission, reject w/ reason, suspend).
+  - `routes.jsx`: added `/admin` and `/admin/restaurants/:restaurantId`.
+  - `npm run build` succeeds.
+
+In progress:
+- Nothing half-done. Server starts, 29 tests pass, client builds, seed runs on Atlas. Manual browser flow not executed by the AI (needs `client/.env`).
+
+Deviations:
+- Documents are stored with Cloudinary `publicId` + `format` (extra fields on the `documents` sub-schema) so the admin can get a temporary signed URL later; the stable `fileUrl` stays empty for private docs. Additive to Section 6.
+- Added `BANK_ENCRYPTION_KEY` and `MAX_UPLOAD_MB` env vars (bank account AES-256-GCM; falls back to `JWT_SECRET` if unset).
+- Admin restaurant endpoints live in a new `modules/admin/` module (Section 4 lists `admin` already) rather than inside `restaurants`.
+- `POST /restaurant-portal/register` is authenticated but **not** role-gated (the caller is still a customer); every other portal route requires `restaurant_owner`.
+- One restaurant per owner for now (multi-outlet is P2).
+- `server/.env.example` was missing from the repo though the log claimed it existed; **created it now** (names only).
+
+Bugs / TODO:
+- Upload endpoints return HTTP 503 `UPLOAD_NOT_CONFIGURED` until the three `CLOUDINARY_*` values are added to `server/.env`. Everything else works without Cloudinary.
+- The first `npm test` of a run can fail with "Instance failed to start within 10000ms" (mongodb-memory-server cold start); re-run and it passes. Known since Session 2.
+- Not implemented on purpose (later phases): public restaurant browse/search (Phase 3), live orders (Phase 5), real SMS.
+
+How to run / test by hand:
+```
+# Terminal 1 (API)
+cd server
+npm install                 # already done; installs cloudinary + multer too
+copy .env.example .env      # then paste MONGODB_URI, JWT secrets, and CLOUDINARY_* + BANK_ENCRYPTION_KEY
+npm run seed                # creates 3 approved Vadodara restaurants with menus
+npm run dev                 # http://localhost:5000  (docs: /api-docs)
+
+# Terminal 2 (web)
+cd client
+npm install                 # already done
+copy .env.example .env
+npm run dev                 # http://localhost:5173
+
+# Tests (server folder)
+npm test
+```
+Manual test flow (OTP is always 123456 in development):
+1. **Owner wizard** - log in at http://localhost:5173/login with `9000000006` -> open `/restaurant` -> "Maharaja Thali" already exists (seeded) -> use a NEW number like `9000000009` to see the registration wizard, or open `/restaurant` as `9000000006` to see the approved dashboard. To test the wizard, log in with a fresh number and fill the 4 steps.
+2. **Approval status** - register a new restaurant, land on the pending screen.
+3. **Open/close rule** - as a pending owner, the menu is locked; open/close appears only after approval.
+4. **Admin** - log in with `9000000001` (admin) -> `/admin` -> Pending tab -> open the restaurant -> Approve (set 20%) or Reject with a reason.
+5. **Resubmit** - as the rejected owner, open `/restaurant` -> "Edit and resubmit" -> save -> status returns to Pending.
+6. **Menu manager** - as `9000000006` (approved) at `/restaurant`: add a category, add an item with a variant and an add-on group, toggle stock, edit, delete. Set opening hours and use the open/close switch.
+New env vars: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (uploads), `BANK_ENCRYPTION_KEY`, `MAX_UPLOAD_MB` (all optional except the Cloudinary three, which uploads need).
+
+NEXT STEP:
+- Begin **Phase 3 (Customer discovery)**: public `GET /restaurants?lat&lng&q&cuisine&veg&sort&page` using the `location` 2dsphere index, `GET /restaurants/:id`, `GET /restaurants/:id/menu`, `GET /search`, then the customer home feed, location picker, filters and restaurant detail screens. Do NOT start Phase 4+.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -142,5 +214,5 @@ NEXT STEP:
 | 0 | 15 Oct 2026 | Owner + Claude | Master reference written. No code yet. | Phase 0: scaffold server and client |
 | 1 | 15 Oct 2026 | opencode / big-pickle | Phase 0 done: server (Express+Mongoose, /api/v1/health, helmet, cors, error middleware, nodemon, Section 4 layout) and client (Vite+React+Tailwind+Router, 4 empty areas) scaffolded; .env.example, .gitignore, README, AGENTS.md added; both apps run. | Phase 1: Auth and users |
 | 2 | 15 Oct 2026 | opencode / big-pickle | Phase 1 done: users/otps/refreshtokens models, phone-OTP auth (dev OTP 123456), JWT access + hashed refresh (rotate/logout), authenticate + requireRole, Zod validation, rate limiting, /users/me + address CRUD, Swagger at /api-docs, seed users, 15 Jest+Supertest tests passing, client login + protected routes + profile/addresses. | Phase 2: Restaurant onboarding |
-| 3 |  |  |  |  |
+| 3 | 18 Oct 2026 | opencode / big-pickle | Phase 2 done: restaurants + menu models/indexes, Cloudinary uploads module, restaurant portal (register/documents/me/hours + menu CRUD), admin restaurant moderation, Swagger, Vadodara seed, 14 new tests (29 total), client restaurant wizard/status/menu/hours + admin review screens. | Phase 3: Customer discovery |
 | 4 |  |  |  |  |
