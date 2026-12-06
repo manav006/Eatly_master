@@ -10,9 +10,9 @@ const TRANSITIONS = {
   ],
   [ORDER_STATUS.ACCEPTED]: [ORDER_STATUS.PREPARING, ORDER_STATUS.CANCELLED],
   [ORDER_STATUS.PREPARING]: [ORDER_STATUS.READY, ORDER_STATUS.CANCELLED],
-  [ORDER_STATUS.READY]: [ORDER_STATUS.RIDER_ASSIGNED, ORDER_STATUS.PICKED_UP],
-  [ORDER_STATUS.RIDER_ASSIGNED]: [ORDER_STATUS.PICKED_UP, ORDER_STATUS.READY],
-  [ORDER_STATUS.PICKED_UP]: [ORDER_STATUS.DELIVERED],
+  [ORDER_STATUS.READY]: [ORDER_STATUS.RIDER_ASSIGNED, ORDER_STATUS.PICKED_UP, ORDER_STATUS.CANCELLED],
+  [ORDER_STATUS.RIDER_ASSIGNED]: [ORDER_STATUS.PICKED_UP, ORDER_STATUS.READY, ORDER_STATUS.CANCELLED],
+  [ORDER_STATUS.PICKED_UP]: [ORDER_STATUS.DELIVERED, ORDER_STATUS.CANCELLED],
   [ORDER_STATUS.DELIVERED]: [],
   [ORDER_STATUS.CANCELLED]: [],
   [ORDER_STATUS.REJECTED]: [],
@@ -66,6 +66,10 @@ export function assertActor(to, by) {
 
 export function applyStatus(order, to, { by, note = '', at = new Date() } = {}) {
   assertTransition(order.status, to);
+  if (to === ORDER_STATUS.CANCELLED && order.status !== ORDER_STATUS.PLACED && by !== 'admin') {
+    throw new ApiError(403, 'ACTION_NOT_ALLOWED', 'Only an admin can cancel an accepted order.');
+  }
+  order.$where = { ...order.$where, status: order.status };
   assertActor(to, by);
 
   order.status = to;

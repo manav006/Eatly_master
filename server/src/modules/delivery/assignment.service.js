@@ -7,7 +7,8 @@ import {
   RIDER_KYC_STATUS,
 } from '../../config/constants.js';
 import { haversineKm, round1 } from '../../utils/geo.js';
-import { getSetting } from '../settings/service.js';
+import { transaction, afterCommit } from '../../utils/transaction.js';
+import { getSettings } from '../settings/service.js';
 import { Order } from '../orders/model.js';
 import { RiderProfile, Delivery } from './model.js';
 import {
@@ -32,8 +33,7 @@ const RIDER_SETTING_KEYS = [
 ];
 
 async function loadRiderSettings() {
-  const values = await Promise.all(RIDER_SETTING_KEYS.map((key) => getSetting(key)));
-  return Object.fromEntries(RIDER_SETTING_KEYS.map((key, index) => [key, Number(values[index])]));
+  return getSettings(RIDER_SETTING_KEYS);
 }
 
 export function computeRiderEarning(distanceKm, settings) {
@@ -61,7 +61,11 @@ export async function ensureDeliveryForOrder(order) {
   );
 }
 
-export async function assignNearestRider(deliveryId, now = new Date()) {
+export function assignNearestRider(deliveryId, now = new Date(), preferredUserId = null, skip = []) {
+  return transaction(() => offerAvailableRider(deliveryId, now, preferredUserId, skip));
+}
+
+async function offerAvailableRider(deliveryId, now, preferredUserId, skip) {
   const delivery = await Delivery.findById(deliveryId);
   if (!delivery) return null;
   if (delivery.rider || [DELIVERY_STATUS.DELIVERED, DELIVERY_STATUS.CANCELLED].includes(delivery.status)) {
@@ -95,7 +99,10 @@ export async function assignNearestRider(deliveryId, now = new Date()) {
   const settings = await loadRiderSettings();
   const radiusKm = settings.riderSearchRadiusKm || 5;
 
-  const offeredRiderIds = new Set((current.offers || []).map((offer) => String(offer.rider)));
+  const offeredRiderIds = new Set(skip.map(String));
+  for (const offer of current.offers) {
+    if (!current.reassignedAt || offer.offeredAt >= current.reassignedAt) offeredRiderIds.add(String(offer.rider));
+  }
   const busyRiderIds = new Set();
 
   const assigned = await Delivery.find({
@@ -130,7 +137,7 @@ export async function assignNearestRider(deliveryId, now = new Date()) {
   };
   if (excluded.length) match.user = { $nin: excluded };
 
-  const candidates = await RiderProfile.aggregate([
+  const candidates = preferredUserId ? await RiderProfile.find({ user: preferredUserId, isOnline: true, kycStatus: RIDER_KYC_STATUS.APPROVED }).lean() : await RiderProfile.aggregate([
     {
       $geoNear: {
         near: { type: 'Point', coordinates: order.restaurant.location.coordinates },
@@ -143,6 +150,9 @@ export async function assignNearestRider(deliveryId, now = new Date()) {
     { $limit: 5 },
   ]);
 
+  if (preferredUserId && (!candidates.length || busyRiderIds.has(String(preferredUserId)))) {
+    throw new ApiError(409, 'RIDER_UNAVAILABLE', 'Choose an available, approved online rider.');
+  }
   if (!candidates.length) {
     // Alert the admin once if the search has been running too long.
     const searchStart = current.searchStartedAt || current.createdAt || now;
@@ -154,23 +164,27 @@ export async function assignNearestRider(deliveryId, now = new Date()) {
         { new: true }
       );
       if (marked) {
-        emitAdminRiderAlert({
+        afterCommit(() => emitAdminRiderAlert({
           orderId: String(order._id),
           deliveryId: String(deliveryId),
           at: now,
-        });
+        }));
       }
     }
     return null;
   }
 
   const candidate = candidates[0];
+  // Competing searches for different orders must serialize on the same rider.
+  // A write conflict retries the transaction with fresh busy/offer information.
+  await RiderProfile.updateOne({ _id: candidate._id }, { $inc: { __v: 1 } });
   const expiresAt = new Date(now.getTime() + (settings.riderOfferTimeoutSec || 30) * 1000);
   const earning = computeRiderEarning(current.distanceKm, settings);
 
   const updated = await Delivery.findOneAndUpdate(
     {
       _id: deliveryId,
+      status: DELIVERY_STATUS.SEARCHING,
       rider: null,
       offers: { $not: { $elemMatch: { response: OFFER_RESPONSE.PENDING, expiresAt: { $gt: now } } } },
     },
@@ -190,7 +204,7 @@ export async function assignNearestRider(deliveryId, now = new Date()) {
 
   if (!updated) return null;
 
-  emitRiderOffer(candidate.user, {
+  afterCommit(() => emitRiderOffer(candidate.user, {
     deliveryId: String(deliveryId),
     orderId: String(order._id),
     restaurantName: order.restaurant.name,
@@ -203,7 +217,7 @@ export async function assignNearestRider(deliveryId, now = new Date()) {
     distanceKm: current.distanceKm,
     earning,
     expiresAt,
-  });
+  }));
 
   return updated.offers[updated.offers.length - 1];
 }
@@ -218,7 +232,11 @@ export async function startAssignmentForOrder(orderId, now = new Date()) {
   return assignNearestRider(delivery._id, now);
 }
 
-export async function acceptOffer(riderUser, deliveryId, now = new Date()) {
+export function acceptOffer(riderUser, deliveryId, now = new Date()) {
+  return transaction(() => acceptAvailableOffer(riderUser, deliveryId, now));
+}
+
+async function acceptAvailableOffer(riderUser, deliveryId, now) {
   const delivery = await Delivery.findOneAndUpdate(
     {
       _id: deliveryId,
@@ -267,11 +285,11 @@ export async function acceptOffer(riderUser, deliveryId, now = new Date()) {
   await order.save();
 
   const profile = await RiderProfile.findOne({ user: riderUser._id }).lean();
-  emitRiderAssigned(order, riderUser, profile);
-  emitRiderDeliveryAssigned(riderUser._id, {
+  afterCommit(() => emitRiderAssigned(order, riderUser, profile));
+  afterCommit(() => emitRiderDeliveryAssigned(riderUser._id, {
     deliveryId: String(deliveryId),
     orderId: String(order._id),
-  });
+  }));
 
   return delivery;
 }
@@ -340,6 +358,7 @@ export async function cancelDeliveryForOrder(orderId, now = new Date()) {
     {
       $set: {
         status: DELIVERY_STATUS.CANCELLED,
+        rider: null,
         cancelledAt: now,
         'offers.$[offer].response': OFFER_RESPONSE.EXPIRED,
       },

@@ -1,10 +1,11 @@
+import { transaction, afterCommit } from '../../utils/transaction.js';
 import crypto from 'node:crypto';
 import { Cart } from '../cart/model.js';
 import { Restaurant } from '../restaurants/model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { haversineKm, round1 } from '../../utils/geo.js';
 import { ORDER_STATUS, ROLES } from '../../config/constants.js';
-import { getSetting } from '../settings/service.js';
+import { getSettings } from '../settings/service.js';
 import { isOpenRightNow } from '../restaurants/discovery.service.js';
 import { resolveCartItems, requireUsableCart, computeBill } from './pricing.js';
 import { validateCouponForCart, serializeCoupon } from '../coupons/service.js';
@@ -29,8 +30,7 @@ const SETTING_KEYS = [
 ];
 
 async function loadPricingSettings() {
-  const values = await Promise.all(SETTING_KEYS.map((key) => getSetting(key)));
-  return Object.fromEntries(SETTING_KEYS.map((key, index) => [key, values[index]]));
+  return getSettings(SETTING_KEYS);
 }
 
 function findAddress(user, addressId) {
@@ -266,7 +266,11 @@ export async function getOrder(user, orderId) {
   return view;
 }
 
-export async function cancelOrder(user, orderId, payload) {
+export function cancelOrder(user, orderId, payload) {
+  return transaction(() => cancelPlacedOrder(user, orderId, payload));
+}
+
+async function cancelPlacedOrder(user, orderId, payload) {
   const order = await Order.findOne({ _id: orderId, customer: user._id }).populate(
     'restaurant',
     'name'
@@ -284,13 +288,17 @@ export async function cancelOrder(user, orderId, payload) {
   const reason = payload.reason || 'Cancelled by customer';
   applyStatus(order, ORDER_STATUS.CANCELLED, { by: 'customer', note: reason });
   order.cancelledBy = 'customer';
+  const rider = order.rider;
+  order.rider = null;
   order.cancelReason = reason;
   await order.save();
 
   await cancelDeliveryForOrder(order._id);
 
-  emitOrderStatus(order, ORDER_STATUS.CANCELLED);
-  emitOrderCancelled(order, reason);
+  afterCommit(() => {
+    emitOrderStatus(order, ORDER_STATUS.CANCELLED);
+    emitOrderCancelled(order, reason, order.cancelledAt, rider ? [rider] : []);
+  });
 
   return serializeOrder(order, { detail: true });
 }

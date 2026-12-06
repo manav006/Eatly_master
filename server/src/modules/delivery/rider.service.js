@@ -1,3 +1,4 @@
+import { transaction, afterCommit } from '../../utils/transaction.js';
 import { ApiError } from '../../utils/ApiError.js';
 import {
   DELIVERY_STATUS,
@@ -319,7 +320,11 @@ async function getOwnDeliveryOrThrow(user, deliveryId, statuses) {
   return delivery;
 }
 
-export async function markReachedRestaurant(user, deliveryId) {
+export function markReachedRestaurant(user, deliveryId) {
+  return transaction(() => markReachedRestaurantInSession(user, deliveryId));
+}
+
+async function markReachedRestaurantInSession(user, deliveryId) {
   const delivery = await getOwnDeliveryOrThrow(user, deliveryId, [DELIVERY_STATUS.ASSIGNED]);
   delivery.status = DELIVERY_STATUS.REACHED_RESTAURANT;
   delivery.reachedRestaurantAt = new Date();
@@ -327,7 +332,11 @@ export async function markReachedRestaurant(user, deliveryId) {
   return serializeRiderDelivery(delivery);
 }
 
-export async function markPickedUp(user, deliveryId) {
+export function markPickedUp(user, deliveryId) {
+  return transaction(() => markPickedUpInSession(user, deliveryId));
+}
+
+async function markPickedUpInSession(user, deliveryId) {
   const delivery = await getOwnDeliveryOrThrow(user, deliveryId, [
     DELIVERY_STATUS.ASSIGNED,
     DELIVERY_STATUS.REACHED_RESTAURANT,
@@ -349,11 +358,15 @@ export async function markPickedUp(user, deliveryId) {
   delivery.pickedUpAt = new Date();
   await delivery.save();
 
-  emitOrderStatus(order, ORDER_STATUS.PICKED_UP);
+  afterCommit(() => emitOrderStatus(order, ORDER_STATUS.PICKED_UP));
   return serializeRiderDelivery(delivery);
 }
 
-export async function markDelivered(user, deliveryId, { otp }) {
+export function markDelivered(user, deliveryId, { otp }) {
+  return transaction(() => markDeliveredInSession(user, deliveryId, { otp }));
+}
+
+async function markDeliveredInSession(user, deliveryId, { otp }) {
   const delivery = await getOwnDeliveryOrThrow(user, deliveryId, [DELIVERY_STATUS.PICKED_UP]);
   const order = delivery.order;
 
@@ -390,7 +403,7 @@ export async function markDelivered(user, deliveryId, { otp }) {
     { $inc: { cashInHand: order.cashToCollect } }
   );
 
-  emitOrderStatus(order, ORDER_STATUS.DELIVERED);
+  afterCommit(() => emitOrderStatus(order, ORDER_STATUS.DELIVERED));
   return serializeRiderDelivery(delivery);
 }
 

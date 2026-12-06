@@ -29,3 +29,11 @@ export async function getSetting(key) {
   if (Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key)) return DEFAULT_SETTINGS[key];
   return null;
 }
+
+export async function getSettings(keys) {
+  const values = Object.fromEntries(keys.map(key => [key, DEFAULT_SETTINGS[key]]));
+  for (const row of await Setting.find({ key: { $in: keys } }).lean()) {
+    values[row.key] = row.value ?? DEFAULT_SETTINGS[row.key];
+  }
+  return values;
+}

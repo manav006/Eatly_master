@@ -1,3 +1,4 @@
+import { getSetting } from '../settings/service.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { ROLES, RESTAURANT_STATUS } from '../../config/constants.js';
 import { uniqueSlug } from '../../utils/slug.js';
@@ -86,6 +87,7 @@ export async function registerRestaurant(user, payload) {
 
   const restaurant = await Restaurant.create({
     owner: user._id,
+    commissionPct: await getSetting('defaultCommissionPct'),
     name: payload.name,
     slug: uniqueSlug(payload.name),
     description: payload.description || '',

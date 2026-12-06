@@ -1,9 +1,10 @@
+import { transaction } from '../utils/transaction.js';
 import cron from 'node-cron';
 import { ORDER_STATUS } from '../config/constants.js';
 import { getSetting } from '../modules/settings/service.js';
 import { Order } from '../modules/orders/model.js';
 import { emitOrderStatus } from '../realtime/socket.js';
-import { expireOffersAndReassign } from '../modules/delivery/assignment.service.js';
+import { cancelDeliveryForOrder, expireOffersAndReassign } from '../modules/delivery/assignment.service.js';
 
 const AUTO_REJECT_REASON = 'Restaurant did not respond';
 let task = null;
@@ -24,25 +25,30 @@ export async function sweepStaleOrders(now = new Date()) {
 
   let rejected = 0;
   for (const staleOrder of stale) {
-    const order = await Order.findOneAndUpdate(
-      { _id: staleOrder._id, status: ORDER_STATUS.PLACED },
-      {
-        $set: {
-          status: ORDER_STATUS.REJECTED,
-          rejectedAt: now,
-          rejectReason: AUTO_REJECT_REASON,
-        },
-        $push: {
-          timeline: {
+    const order = await transaction(async () => {
+      const rejectedOrder = await Order.findOneAndUpdate(
+        { _id: staleOrder._id, status: ORDER_STATUS.PLACED },
+        {
+          $set: {
             status: ORDER_STATUS.REJECTED,
-            by: 'system',
-            note: AUTO_REJECT_REASON,
-            at: now,
+            rider: null,
+            rejectedAt: now,
+            rejectReason: AUTO_REJECT_REASON,
+          },
+          $push: {
+            timeline: {
+              status: ORDER_STATUS.REJECTED,
+              by: 'system',
+              note: AUTO_REJECT_REASON,
+              at: now,
+            },
           },
         },
-      },
-      { new: true }
-    );
+        { new: true }
+      );
+      if (rejectedOrder) await cancelDeliveryForOrder(rejectedOrder._id, now);
+      return rejectedOrder;
+    });
 
     if (order) {
       rejected += 1;

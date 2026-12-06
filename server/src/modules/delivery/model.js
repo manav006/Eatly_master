@@ -74,6 +74,7 @@ const deliverySchema = new mongoose.Schema(
       default: DELIVERY_STATUS.SEARCHING,
     },
     offers: { type: [offerSchema], default: [] },
+    reassignedAt: { type: Date, default: null },
     searchStartedAt: { type: Date, default: Date.now },
     assignedAt: { type: Date, default: null },
     reachedRestaurantAt: { type: Date, default: null },

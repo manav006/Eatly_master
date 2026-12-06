@@ -47,6 +47,10 @@ export function initSocket(httpServer) {
     const user = socket.data.user;
 
     socket.join(`user:${user._id}`);
+    // Cover a block that committed between handshake authentication and room join.
+    User.exists({ _id: user._id, isActive: true })
+      .then(active => { if (!active) socket.disconnect(true); })
+      .catch(() => socket.disconnect(true));
     if (user.role === ROLES.ADMIN) socket.join('admin');
 
     if (user.role === ROLES.RESTAURANT_OWNER || user.role === ROLES.RESTAURANT_STAFF) {
@@ -146,7 +150,7 @@ export function emitOrderStatus(order, status, at = new Date()) {
   io.to(`order:${idOf(order._id)}`).emit('order:status', payload);
 }
 
-export function emitOrderCancelled(order, reason, at = new Date()) {
+export function emitOrderCancelled(order, reason, at = new Date(), riders = []) {
   if (!io) return;
   const payload = {
     orderId: idOf(order._id),
@@ -154,10 +158,9 @@ export function emitOrderCancelled(order, reason, at = new Date()) {
     reason: reason || '',
     at,
   };
-  io.to(`user:${idOf(order.customer)}`).emit('order:cancelled', payload);
-  io.to(`restaurant:${idOf(order.restaurant)}`).emit('order:cancelled', payload);
-  io.to('admin').emit('order:cancelled', payload);
-  io.to(`order:${idOf(order._id)}`).emit('order:cancelled', payload);
+  const rooms = ['admin', `user:${idOf(order.customer)}`, `restaurant:${idOf(order.restaurant)}`,
+    `order:${idOf(order._id)}`, ...riders.map(rider => `user:${idOf(rider)}`)];
+  io.to(rooms).emit('order:cancelled', payload);
 }
 
 export function emitRiderOffer(riderUserId, offer) {
