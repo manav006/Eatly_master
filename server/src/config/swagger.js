@@ -26,9 +26,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.6.0',
+    version: '0.8.0',
     description:
-      'Food ordering and delivery marketplace API. Phase 4: cart, coupons, quote and cash-on-delivery orders (customer role).',
+      'Food ordering and delivery marketplace API. Phase 6: delivery partners (riders) - KYC, offers, live location, OTP delivery and earnings. Cash on delivery only.',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -42,6 +42,22 @@ export const swaggerDocument = {
     { name: 'Cart', description: 'Customer cart (Phase 4) - one cart per customer' },
     { name: 'Coupons', description: 'Validate a coupon against the current cart' },
     { name: 'Orders', description: 'Quote, place, list, view and cancel orders (customer role)' },
+    {
+      name: 'Restaurant orders',
+      description:
+        'Restaurant order queue (restaurant_owner / restaurant_staff, own restaurant only): list, accept, reject, prepare, ready',
+    },
+    {
+      name: 'Realtime',
+      description:
+        'Socket.IO on the same port as the API. Connect with auth: { token: <access token> }. Events: order:new (restaurant room), order:status ({ orderId, status, at }), order:cancelled ({ orderId, reason, at }), rider:offer (rider room), rider:delivery-assigned, order:rider-location ({ orderId, lat, lng, heading, at } - forwarded to the order customer only), admin:rider-alert (admin room). Riders send rider:location { lat, lng, heading } while on a delivery.',
+    },
+    {
+      name: 'Rider',
+      description:
+        'Delivery partner app (role rider). Register, upload KYC, go online, receive offers, deliver with OTP, see earnings.',
+    },
+    { name: 'Dev', description: 'Development-only helpers - every route returns 403 in production' },
   ],
   components: {
     securitySchemes: {
@@ -1144,6 +1160,466 @@ export const swaggerDocument = {
           },
           404: { description: 'CART_EMPTY - nothing to validate against' },
         },
+      },
+    },
+    '/restaurant-portal/orders': {
+      get: {
+        tags: ['Restaurant orders'],
+        summary: 'List my restaurant orders (newest first, paginated)',
+        security: bearer,
+        parameters: [
+          {
+            name: 'status',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: [
+                'PLACED',
+                'ACCEPTED',
+                'PREPARING',
+                'READY',
+                'RIDER_ASSIGNED',
+                'PICKED_UP',
+                'DELIVERED',
+                'CANCELLED',
+                'REJECTED',
+              ],
+            },
+          },
+          { name: 'from', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'to', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+        ],
+        responses: {
+          200: {
+            description:
+              '{ items: Order[], meta: { page, limit, total, totalPages, acceptTimeoutMin } }',
+          },
+        },
+      },
+    },
+    '/restaurant-portal/orders/{orderId}': {
+      get: {
+        tags: ['Restaurant orders'],
+        summary: 'One of my restaurant orders',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Order with items, pricing, address, instructions and timeline' },
+          404: { description: 'ORDER_NOT_FOUND (also when it belongs to another restaurant)' },
+        },
+      },
+    },
+    '/restaurant-portal/orders/{orderId}/accept': {
+      post: {
+        tags: ['Restaurant orders'],
+        summary: 'Accept a PLACED order and set the prep time',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['prepTimeMin'],
+                properties: { prepTimeMin: { type: 'integer', minimum: 1, maximum: 120, example: 20 } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Order is now ACCEPTED' },
+          409: { description: 'INVALID_STATUS_TRANSITION - the order is not PLACED anymore' },
+        },
+      },
+    },
+    '/restaurant-portal/orders/{orderId}/reject': {
+      post: {
+        tags: ['Restaurant orders'],
+        summary: 'Reject a PLACED order with a reason',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: { reason: { type: 'string', maxLength: 200, example: 'Out of ingredients' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Order is now REJECTED' },
+          409: { description: 'INVALID_STATUS_TRANSITION' },
+        },
+      },
+    },
+    '/restaurant-portal/orders/{orderId}/preparing': {
+      post: {
+        tags: ['Restaurant orders'],
+        summary: 'Mark an ACCEPTED order as PREPARING',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Order is now PREPARING' },
+          409: { description: 'INVALID_STATUS_TRANSITION' },
+        },
+      },
+    },
+    '/restaurant-portal/orders/{orderId}/ready': {
+      post: {
+        tags: ['Restaurant orders'],
+        summary: 'Mark a PREPARING order as READY for pickup',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Order is now READY' },
+          409: { description: 'INVALID_STATUS_TRANSITION' },
+        },
+      },
+    },
+    '/dev/orders/{orderId}/advance': {
+      post: {
+        tags: ['Dev'],
+        summary: 'DEV ONLY: move an order READY -> PICKED_UP -> DELIVERED (one step per call)',
+        description:
+          'Available only when NODE_ENV is not production (returns 403 DEV_ONLY otherwise). The caller must own the order or be an admin. On DELIVERED it sets deliveredAt and cashCollectedAt.',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Order advanced one step' },
+          403: { description: 'DEV_ONLY in production' },
+          409: { description: 'DEV_ADVANCE_NOT_ALLOWED - the order is not READY or PICKED_UP' },
+        },
+      },
+    },
+    '/rider/register': {
+      post: {
+        tags: ['Rider'],
+        summary: 'Register as a delivery partner (creates a pending KYC profile, upgrades the role to rider)',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['vehicleType', 'vehicleNo', 'licenseNo'],
+                properties: {
+                  vehicleType: { type: 'string', enum: ['bike', 'scooter', 'cycle', 'car'] },
+                  vehicleNo: { type: 'string', example: 'GJ-06-AB-1234' },
+                  licenseNo: { type: 'string', example: 'GJ0620200001' },
+                  bank: {
+                    type: 'object',
+                    properties: {
+                      holderName: { type: 'string' },
+                      accountNo: { type: 'string' },
+                      ifsc: { type: 'string' },
+                      upiId: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: '{ profile, role }' },
+          409: { description: 'RIDER_EXISTS' },
+        },
+      },
+    },
+    '/rider/kyc': {
+      post: {
+        tags: ['Rider'],
+        summary: 'Upload or replace KYC documents (selfie, licence, vehicle RC, ID proof)',
+        description:
+          'Upload the files first with POST /uploads/document (private), then send the returned publicId and format here. A rejected rider becomes pending again after resubmitting.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['documents'],
+                properties: {
+                  documents: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: ['type', 'publicId', 'format'],
+                      properties: {
+                        type: {
+                          type: 'string',
+                          enum: ['selfie', 'licence', 'vehicle_rc', 'id_proof', 'other'],
+                        },
+                        number: { type: 'string' },
+                        publicId: { type: 'string' },
+                        format: { type: 'string', example: 'jpg' },
+                      },
+                    },
+                  },
+                  bank: {
+                    type: 'object',
+                    properties: {
+                      holderName: { type: 'string' },
+                      accountNo: { type: 'string' },
+                      ifsc: { type: 'string' },
+                      upiId: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Updated rider profile' } },
+      },
+    },
+    '/rider/me': {
+      get: {
+        tags: ['Rider'],
+        summary: 'My rider profile and KYC status',
+        security: bearer,
+        responses: { 200: { description: 'Rider profile' }, 404: { description: 'RIDER_PROFILE_NOT_FOUND' } },
+      },
+    },
+    '/rider/status': {
+      patch: {
+        tags: ['Rider'],
+        summary: 'Go online or offline (approved riders only)',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['isOnline'],
+                properties: { isOnline: { type: 'boolean' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Updated profile' },
+          403: { description: 'RIDER_NOT_APPROVED' },
+        },
+      },
+    },
+    '/rider/location': {
+      post: {
+        tags: ['Rider'],
+        summary: 'Send my GPS position (GeoJSON [lng, lat] is stored; rate limited)',
+        description: 'The same ping can be sent over Socket.IO as rider:location while on a delivery.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['lat', 'lng'],
+                properties: {
+                  lat: { type: 'number', example: 22.3 },
+                  lng: { type: 'number', example: 73.36 },
+                  heading: { type: 'number', example: 90 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: '{ ok: true }' }, 429: { description: 'RATE_LIMITED' } },
+      },
+    },
+    '/rider/offers': {
+      get: {
+        tags: ['Rider'],
+        summary: 'My current pending delivery offer (or null)',
+        security: bearer,
+        responses: {
+          200: {
+            description:
+              '{ deliveryId, expiresAt, distanceKm, earning, order: { orderNo, cashToCollect, restaurant, dropAddress } } or null',
+          },
+        },
+      },
+    },
+    '/rider/offers/{deliveryId}/accept': {
+      post: {
+        tags: ['Rider'],
+        summary: 'Accept an offer (assigns me to the order)',
+        security: bearer,
+        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'The active delivery' },
+          409: { description: 'OFFER_NOT_AVAILABLE - expired or taken' },
+        },
+      },
+    },
+    '/rider/offers/{deliveryId}/decline': {
+      post: {
+        tags: ['Rider'],
+        summary: 'Decline an offer (the delivery is offered to the next rider)',
+        security: bearer,
+        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: '{ declined: true }' }, 409: { description: 'OFFER_NOT_AVAILABLE' } },
+      },
+    },
+    '/rider/deliveries/active': {
+      get: {
+        tags: ['Rider'],
+        summary: 'My current delivery with restaurant and customer details',
+        security: bearer,
+        responses: { 200: { description: 'Delivery with order, items, addresses, cash to collect - or null' } },
+      },
+    },
+    '/rider/deliveries': {
+      get: {
+        tags: ['Rider'],
+        summary: 'My delivery history (paginated)',
+        security: bearer,
+        parameters: [
+          {
+            name: 'status',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: ['searching', 'assigned', 'reached_restaurant', 'picked_up', 'delivered', 'cancelled'],
+            },
+          },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 50 } },
+        ],
+        responses: { 200: { description: '{ items, meta }' } },
+      },
+    },
+    '/rider/deliveries/{deliveryId}/reached': {
+      post: {
+        tags: ['Rider'],
+        summary: 'I have reached the restaurant',
+        security: bearer,
+        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated delivery' }, 404: { description: 'DELIVERY_NOT_FOUND (not mine)' } },
+      },
+    },
+    '/rider/deliveries/{deliveryId}/picked-up': {
+      post: {
+        tags: ['Rider'],
+        summary: 'I picked up the food (the order must be READY; moves the order to PICKED_UP)',
+        security: bearer,
+        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Updated delivery' },
+          409: { description: 'ORDER_NOT_READY' },
+          404: { description: 'DELIVERY_NOT_FOUND' },
+        },
+      },
+    },
+    '/rider/deliveries/{deliveryId}/delivered': {
+      post: {
+        tags: ['Rider'],
+        summary: 'Deliver with the customer OTP (collects cash, pays the earning, adds cash in hand)',
+        security: bearer,
+        parameters: [{ name: 'deliveryId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['otp'],
+                properties: { otp: { type: 'string', example: '1234' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Delivered delivery with earning' },
+          400: { description: 'INVALID_DELIVERY_OTP' },
+          404: { description: 'DELIVERY_NOT_FOUND' },
+        },
+      },
+    },
+    '/rider/earnings': {
+      get: {
+        tags: ['Rider'],
+        summary: 'Today, this week, all-time earnings, cash in hand and recent deliveries',
+        security: bearer,
+        responses: {
+          200: { description: '{ todayPaise, weekPaise, allTimePaise, cashInHand, deliveries[] }' },
+        },
+      },
+    },
+    '/admin/riders': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List delivery partners by KYC status',
+        security: bearer,
+        parameters: [
+          {
+            name: 'status',
+            in: 'query',
+            schema: { type: 'string', enum: ['pending', 'approved', 'rejected', 'blocked'] },
+          },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 50 } },
+        ],
+        responses: { 200: { description: '{ items, meta }' } },
+      },
+    },
+    '/admin/riders/{riderId}': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Rider review with temporary signed URLs for the KYC documents',
+        security: bearer,
+        parameters: [{ name: 'riderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Rider profile' }, 404: { description: 'RIDER_NOT_FOUND' } },
+      },
+    },
+    '/admin/riders/{riderId}/approve': {
+      patch: {
+        tags: ['Admin'],
+        summary: 'Approve a rider (they can then go online)',
+        security: bearer,
+        parameters: [{ name: 'riderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Rider profile' } },
+      },
+    },
+    '/admin/riders/{riderId}/reject': {
+      patch: {
+        tags: ['Admin'],
+        summary: 'Reject a rider with a reason (they can resubmit documents)',
+        security: bearer,
+        parameters: [{ name: 'riderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: { reason: { type: 'string', example: 'Licence photo is blurry' } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Rider profile' } },
+      },
+    },
+    '/admin/riders/{riderId}/block': {
+      patch: {
+        tags: ['Admin'],
+        summary: 'Block a rider',
+        security: bearer,
+        parameters: [{ name: 'riderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Rider profile' } },
       },
     },
     '/orders/quote': {

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppRoutes from './routes.jsx';
 import CustomerShell from './components/CustomerShell.jsx';
 import { useAuthStore } from './store/authStore.js';
+import { disconnectSocket } from './lib/socket.js';
 import { getMe } from './api/users.js';
 import { logout as logoutApi } from './api/auth.js';
 import { areaPathForRole } from './lib/constants.js';
@@ -46,6 +47,7 @@ function AppInner() {
       clearSession();
     }
     clearSession();
+    disconnectSocket();
     navigate('/login', { replace: true });
   }
 

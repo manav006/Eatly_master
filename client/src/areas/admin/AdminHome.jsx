@@ -53,6 +53,9 @@ export default function AdminHome() {
       <div>
         <h1 className="text-2xl font-bold">Restaurants</h1>
         <p className="text-sm text-gray-500">Review registrations and manage approved or suspended outlets.</p>
+        <Link to="/admin/riders" className="mt-2 inline-block text-sm font-semibold text-eatly">
+          Delivery partners →
+        </Link>
       </div>
 
       <div className="flex flex-wrap gap-2">

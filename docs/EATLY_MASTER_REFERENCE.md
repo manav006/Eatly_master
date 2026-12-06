@@ -271,9 +271,9 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
 | carts | user (ref, unique), restaurant (ref), items[ {menuItem, variantId, addons[], quantity, note} ] |
-| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, cancelledBy, cancelReason |
-| riderprofiles | user (ref, unique), vehicleType, vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], kycDocs[], isOnline, location Point (2dsphere), lastSeenAt, bank/upi |
-| deliveries | order (ref), rider (ref), status, offers[ {rider, offeredAt, expiresAt, response} ], assignedAt, pickedUpAt, deliveredAt, distanceKm, earning |
+| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, rejectedAt, rejectReason, cancelledAt, cancelledBy, cancelReason |
+| riderprofiles | user (ref, unique), vehicleType [bike, scooter, cycle, car], vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], rejectReason, kycDocs[ {type, number, publicId, format, verified} ], isOnline, location Point (2dsphere), lastSeenAt, cashInHand (integer paise), bank {holderName, accountNoEncrypted, ifsc, upiId} |
+| deliveries | order (ref, unique), rider (ref), status [searching, assigned, reached_restaurant, picked_up, delivered, cancelled], offers[ {rider, offeredAt, expiresAt, response [pending, accepted, declined, expired]} ], searchStartedAt, assignedAt, reachedRestaurantAt, pickedUpAt, deliveredAt, cancelledAt, alertedAt, distanceKm, earning (integer paise) |
 | coupons | code (unique), type [percent, flat], value, maxDiscount, minOrder, validFrom, validTo, usageLimit, perUserLimit, restaurant (nullable), isActive |
 | reviews | order (ref, unique), customer, restaurant, restaurantRating, riderRating, comment, restaurantReply |
 | notifications | user (ref), title, body, data, isRead |
@@ -296,19 +296,29 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 
 | Status | Set by | Next | Notes |
 |---|---|---|---|
-| PLACED | System | ACCEPTED / REJECTED / CANCELLED | Cash on delivery order. Restaurant notified in real time. Auto-reject if no response in 3 min (configurable). |
-| ACCEPTED | Restaurant | PREPARING | Restaurant sets prep time. Rider search starts. |
+| PLACED | System | ACCEPTED / REJECTED / CANCELLED | Cash on delivery order. Restaurant notified in real time with `order:new`. Auto-reject after `acceptTimeoutMin` (default 3) by the 30-second sweep. Customer may cancel only while PLACED. |
+| ACCEPTED | Restaurant | PREPARING | Restaurant sets prep time (`prepTimeMin`). |
 | PREPARING | Restaurant | READY | Customer sees status. |
-| READY | Restaurant | RIDER_ASSIGNED / PICKED_UP | Food ready for pickup. |
-| RIDER_ASSIGNED | System | PICKED_UP | Nearest online rider is offered the job, with timeout and fallback to next rider. |
-| PICKED_UP | Rider | DELIVERED | Live tracking starts. Pickup OTP optional. |
-| DELIVERED | Rider | (end) | Delivery OTP verified. Triggers rating prompt, earnings and settlement entries. |
-| CANCELLED | Customer / Admin / System | (end) | Customer can cancel only before ACCEPTED (free). Later cancellation needs admin and may be charged. |
-| REJECTED | Restaurant | (end) | Reason required. |
+| READY | Restaurant | RIDER_ASSIGNED / PICKED_UP | Food ready for pickup. Rider assignment is Phase 6. |
+| RIDER_ASSIGNED | System | PICKED_UP | Nearest online rider is offered the job, with timeout and fallback to next rider. (Phase 6) |
+| PICKED_UP | Rider | DELIVERED | Live tracking starts. Pickup OTP optional. (Phase 6) |
+| DELIVERED | Rider | (end) | Delivery OTP verified. Sets deliveredAt and cashCollectedAt (cash on delivery). |
+| CANCELLED | Customer / Admin / System | (end) | Customer can cancel only while PLACED. Later cancellation needs admin. No refunds (COD only). |
+| REJECTED | Restaurant / System | (end) | Reason required. The timeout sweep uses "Restaurant did not respond". |
 
-- Every status change writes a row to **order_status_history** and emits a Socket.IO event to the customer, restaurant, rider and admin rooms.
-- Only valid transitions are allowed. Implement as a state machine with unit tests.
-- Payment webhooks must be **idempotent** (the same event twice must not double-process).
+- Every status change writes a timeline entry (`{ status, by, note, at }`) and emits Socket.IO events to the customer, restaurant and admin rooms (`order:status`; `order:cancelled` additionally for cancellations).
+- Only valid transitions are allowed, and only the right actor may make each move (restaurant, customer, rider, admin, system). Implemented in `modules/orders/stateMachine.js` with tests.
+- The accept-timeout sweep uses an atomic `findOneAndUpdate` with the expected status, so running it twice never double-processes an order.
+- **Development only:** `POST /api/v1/dev/orders/:id/advance` moves an order READY -> PICKED_UP -> DELIVERED so tracking can be tested before the rider app exists. It is blocked when `NODE_ENV=production` and refuses to run when a real rider is assigned.
+
+## Rider assignment (Phase 6)
+
+- Rider assignment is tracked with **order.rider** and a **deliveries** record - no new order statuses. The order keeps its status (ACCEPTED/PREPARING/READY) while a rider is assigned; it moves to PICKED_UP only when the rider confirms pickup (the order must be READY).
+- Assignment starts as soon as the restaurant ACCEPTS the order (so the rider arrives about when the food is ready).
+- The nearest approved, online rider with a fresh location (lastSeenAt within 2 minutes), within `riderSearchRadiusKm`, not on another delivery and not already offered this order gets an offer that expires after `riderOfferTimeoutSec`. If they decline or the offer expires, the next nearest rider is offered.
+- A 15-second sweep expires old offers, retries assignment, and alerts the admin room if no rider is found for `riderAlertMin` minutes (the order is never auto-cancelled).
+- Cancelling or rejecting an order cancels the delivery and frees the rider.
+- The rider collects cash on delivery; on OTP-verified delivery the order becomes DELIVERED (deliveredAt + cashCollectedAt), the rider's earning is recorded and the order total is added to the rider's cashInHand.
 
 
 # 8. Restaurant registration and approval flow
@@ -337,7 +347,8 @@ These are **assumed starting values**. All of them must live in the **settings**
 | Minimum order | Rs 99 (per restaurant override allowed) |
 | Restaurant accept timeout | 3 minutes, then auto-reject and refund |
 | Rider offer timeout | 30 seconds per rider, then next nearest rider |
-| Rider earning | Rs 20 base + Rs 6 per km + bonuses |
+| Rider earning | Rs 20 base + Rs 6 per km + bonuses (`riderBasePay` 2000 paise, `riderPerKm` 600 paise) |
+| Rider search | `riderSearchRadiusKm` 5 km, offer timeout `riderOfferTimeoutSec` 30 s, admin alert after `riderAlertMin` 5 min |
 | Cancellation | Free before restaurant accepts. After that only by admin; may be charged |
 | Payout cycle | Weekly to restaurants and riders (bank/UPI), computed from delivered orders |
 | Cash on Delivery | The only payment method for now. Customer pays cash to the rider; no gateway and no refunds. |
@@ -387,8 +398,9 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | CRUD | /restaurant-portal/menu/categories | R | Manage categories |
 | CRUD | /restaurant-portal/menu/items | R | Manage items, variants, add-ons, stock toggle |
 | PUT | /restaurant-portal/hours | R | Weekly timings |
-| GET | /restaurant-portal/orders?status | R | List orders |
-| POST | /restaurant-portal/orders/:id/accept / reject / preparing / ready | R | Order actions |
+| GET | /restaurant-portal/orders?status&from&to&page&limit | R | List own orders (meta includes acceptTimeoutMin) |
+| GET | /restaurant-portal/orders/:id | R | Own order details |
+| POST | /restaurant-portal/orders/:id/accept / reject / preparing / ready | R | Order actions (accept takes prepTimeMin, reject takes reason) |
 | GET | /restaurant-portal/earnings | R | Sales, commission, payouts |
 | POST | /restaurant-portal/reviews/:id/reply | R | Reply to review |
 | GET / POST / PATCH / DELETE | /cart | C | View, add, update, clear cart |
@@ -397,15 +409,18 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | POST | /orders | C | Place a cash-on-delivery order (starts at PLACED) |
 | GET | /orders and /orders/:id | C | History and details with timeline |
 | POST | /orders/:id/cancel | C | Cancel (rules in Section 9) |
+| POST | /dev/orders/:id/advance | DEV | Simulate READY -> PICKED_UP -> DELIVERED (blocked in production) |
 | POST | /orders/:id/review | C | Submit ratings |
 | GET | /orders/:id/track | C | Status and rider live location |
 | POST / DELETE | /favorites/:restaurantId | C | Toggle favourite |
-| POST | /rider/register and /rider/kyc | D | Rider signup and documents |
-| PATCH | /rider/status | D | Go online / offline |
-| POST | /rider/location | D | Location ping (also via socket) |
+| POST | /rider/register and /rider/kyc | D | Rider signup and private KYC documents (resubmit allowed) |
+| GET | /rider/me | D | Own profile and KYC status |
+| PATCH | /rider/status | D | Go online / offline (approved riders only) |
+| POST | /rider/location | D | Location ping (also via socket `rider:location`, rate limited) |
 | GET | /rider/offers and POST /rider/offers/:id/accept / decline | D | Delivery offers |
+| GET | /rider/deliveries/active and /rider/deliveries?status&page | D | Active delivery and history |
 | POST | /rider/deliveries/:id/reached / picked-up / delivered | D | Delivery steps (delivered needs OTP) |
-| GET | /rider/earnings | D | Earnings summary |
+| GET | /rider/earnings | D | Today / week / all-time earnings, cash in hand, delivery list |
 | GET | /admin/dashboard | A | KPIs |
 | GET / PATCH | /admin/restaurants and /admin/restaurants/:id/approve / reject / suspend | A | Restaurant moderation |
 | GET / PATCH | /admin/riders and /admin/riders/:id/approve / reject / block | A | Rider moderation |
@@ -417,13 +432,19 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 
 ## Realtime (Socket.IO) events
 
+The Socket.IO server runs on the same HTTP server as the API. Every connection must send a valid JWT access token (`auth: { token }`). On connect a user joins `user:{userId}`; restaurant owners/staff join `restaurant:{restaurantId}`; admins join `admin`. A customer can join `order:{orderId}` only for their own order (`order:join`).
+
 | Event | Direction | Payload / use |
 |---|---|---|
-| order:new | server to restaurant room | New order with full details (plays alert sound) |
-| order:status | server to customer, restaurant, rider, admin | { orderId, status, at } |
-| rider:offer | server to rider | Delivery offer with pickup, drop, distance, earning, expiry |
-| rider:location | rider to server, then to customer | { lat, lng, heading } every 5-10 s during delivery |
-| order:cancelled | server to all parties | Reason and refund info |
+| order:new | server to restaurant room | { orderId, orderNo, status, at } - plays the alert sound on the restaurant board |
+| order:status | server to customer, restaurant, admin and order rooms | { orderId, status, at } (includes rider { name, phone, vehicleType, vehicleNo } when a rider is assigned) |
+| order:cancelled | server to customer, restaurant, admin and order rooms | { orderId, status: 'CANCELLED', reason, at } |
+| order:join / order:leave | customer to server | Join/leave order:{orderId} (own orders only) |
+| rider:offer | server to rider room | { deliveryId, orderId, restaurantName, pickupAddress, dropAddress, distanceKm, earning, expiresAt } |
+| rider:delivery-assigned | server to rider room | { deliveryId, orderId } after accepting an offer |
+| rider:location | rider to server | { lat, lng, heading } - updates the rider profile and is forwarded to the order customer |
+| order:rider-location | server to the order customer | { orderId, lat, lng, heading, at } - only for that order's customer |
+| admin:rider-alert | server to admin room | { orderId, deliveryId, at } when no rider was found for riderAlertMin |
 
 
 # 11. Screens list

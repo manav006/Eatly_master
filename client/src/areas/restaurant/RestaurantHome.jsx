@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { getMyRestaurant } from '../../api/restaurant.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import { RESTAURANT_STATUS } from '../../lib/constants.js';
 import RegistrationWizard from './RegistrationWizard.jsx';
 import ApprovalStatus from './ApprovalStatus.jsx';
 import RestaurantDashboard from './RestaurantDashboard.jsx';
+import RestaurantOrders from './RestaurantOrders.jsx';
 
 export default function RestaurantHome() {
+  const { pathname } = useLocation();
   const [restaurant, setRestaurant] = useState(undefined);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -60,6 +63,9 @@ export default function RestaurantHome() {
   }
 
   if (restaurant.status === RESTAURANT_STATUS.APPROVED) {
+    if (pathname.startsWith('/restaurant/orders')) {
+      return <RestaurantOrders restaurant={restaurant} />;
+    }
     return <RestaurantDashboard restaurant={restaurant} onRefresh={load} />;
   }
 

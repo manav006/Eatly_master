@@ -16,6 +16,9 @@ import adminRoutes from './modules/admin/routes.js';
 import cartRoutes from './modules/cart/routes.js';
 import couponRoutes from './modules/coupons/routes.js';
 import orderRoutes from './modules/orders/routes.js';
+import restaurantOrderRoutes from './modules/orders/restaurant.routes.js';
+import devOrderRoutes from './modules/orders/dev.routes.js';
+import riderRoutes from './modules/delivery/rider.routes.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -49,11 +52,16 @@ app.use(`${API_PREFIX}/health`, healthRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
 app.use(`${API_PREFIX}/uploads`, uploadRoutes);
+// Mount the orders router first: the restaurant portal router below applies a
+// restaurant_owner check to everything under /restaurant-portal.
+app.use(`${API_PREFIX}/restaurant-portal/orders`, restaurantOrderRoutes);
 app.use(`${API_PREFIX}/restaurant-portal`, restaurantPortalRoutes);
+app.use(`${API_PREFIX}/dev/orders`, devOrderRoutes);
 app.use(`${API_PREFIX}/admin`, adminRoutes);
 app.use(`${API_PREFIX}/cart`, cartRoutes);
 app.use(`${API_PREFIX}/coupons`, couponRoutes);
 app.use(`${API_PREFIX}/orders`, orderRoutes);
+app.use(`${API_PREFIX}/rider`, riderRoutes);
 app.use(API_PREFIX, discoveryRoutes);
 
 app.use(notFound);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { updateMyRestaurant } from '../../api/restaurant.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import MenuManager from './MenuManager.jsx';
@@ -50,6 +51,19 @@ export default function RestaurantDashboard({ restaurant, onRefresh }) {
         </div>
         {error && <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
       </section>
+
+      <Link
+        to="/restaurant/orders"
+        className="flex items-center justify-between rounded-2xl border border-eatly/30 bg-eatly/5 p-5 hover:border-eatly"
+      >
+        <div>
+          <h2 className="font-bold text-eatly">Live orders</h2>
+          <p className="text-sm text-gray-600">
+            Accept new orders, start preparing and mark them ready. Updates arrive instantly.
+          </p>
+        </div>
+        <span className="text-2xl">→</span>
+      </Link>
 
       <MenuManager />
       <HoursEditor initialHours={restaurant.hours} />

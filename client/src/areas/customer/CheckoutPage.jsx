@@ -73,7 +73,7 @@ export default function CheckoutPage() {
       setError('');
       queryClient.invalidateQueries({ queryKey: ['cart'] });
       queryClient.setQueryData(['cart'], null);
-      navigate(`/orders/placed/${result.order.id}`, { replace: true });
+      navigate(`/orders/${result.order.id}`, { replace: true });
     },
     onError: (err) => setError(apiErrorMessage(err)),
   });

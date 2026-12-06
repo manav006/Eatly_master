@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore.js';
 import { updateMe } from '../../api/users.js';
+import { logout as logoutApi } from '../../api/auth.js';
+import { disconnectSocket } from '../../lib/socket.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 
 export default function ProfilePage() {
-  const { user, setUser } = useAuthStore();
+  const navigate = useNavigate();
+  const { user, setUser, refreshToken, clearSession } = useAuthStore();
   const [form, setForm] = useState({ name: '', email: '', avatarUrl: '' });
   const [status, setStatus] = useState({ type: '', message: '' });
   const [saving, setSaving] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -28,6 +32,20 @@ export default function ProfilePage() {
       setStatus({ type: 'error', message: apiErrorMessage(error) });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      if (refreshToken) await logoutApi(refreshToken);
+    } catch {
+      // Even if the server call fails, clear the local session.
+    } finally {
+      clearSession();
+      disconnectSocket();
+      setLoggingOut(false);
+      navigate('/login', { replace: true });
     }
   }
 
@@ -96,6 +114,20 @@ export default function ProfilePage() {
         <h2 className="font-semibold">Saved addresses</h2>
         <p className="text-sm text-gray-500">Add and manage your delivery addresses.</p>
       </Link>
+
+      <div className="rounded-2xl border border-gray-200 bg-white p-6">
+        <h2 className="font-semibold">Switch account</h2>
+        <p className="mt-1 text-sm text-gray-500">
+          Log out to sign in with another phone number (for example a restaurant owner).
+        </p>
+        <button
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="mt-3 w-full rounded-lg border border-red-300 px-4 py-3 font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+        >
+          {loggingOut ? 'Logging out...' : 'Log out'}
+        </button>
+      </div>
     </div>
   );
 }

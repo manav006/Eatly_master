@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { cancelOrderApi, fetchOrder } from '../../api/cart.js';
+import { cancelOrderApi, devAdvanceOrder, fetchOrder } from '../../api/cart.js';
 import {
   formatDateTime,
   formatPaise,
@@ -9,16 +9,87 @@ import {
   statusLabel,
 } from '../../lib/format.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
+import { useOrderRoom, useSocketEvent, useSocketStatus } from '../../lib/socket.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { ErrorState } from '../../components/States.jsx';
 
+const TrackingMap = lazy(() => import('../../components/TrackingMap.jsx'));
+
 const CANCELLABLE_STATUSES = ['PLACED'];
+const TERMINAL_STATUSES = ['DELIVERED', 'REJECTED', 'CANCELLED'];
+
+const TRACK_STEPS = [
+  { status: 'PLACED', label: 'Order placed' },
+  { status: 'ACCEPTED', label: 'Accepted by restaurant' },
+  { status: 'PREPARING', label: 'Preparing your food' },
+  { status: 'READY', label: 'Ready for pickup' },
+  { status: 'PICKED_UP', label: 'Picked up' },
+  { status: 'DELIVERED', label: 'Delivered' },
+];
+
+function StepTracker({ order }) {
+  if (TERMINAL_STATUSES.includes(order.status)) {
+    const rejected = order.status === 'REJECTED';
+    return (
+      <div
+        className={`rounded-xl px-4 py-3 text-sm ${
+          rejected ? 'bg-red-50 text-red-700' : 'bg-gray-100 text-gray-600'
+        }`}
+      >
+        <p className="font-bold">{rejected ? 'Order rejected' : 'Order cancelled'}</p>
+        <p className="mt-0.5">
+          {order.rejectReason || order.cancelReason || 'No reason was given.'}
+        </p>
+      </div>
+    );
+  }
+
+  const currentIndex = TRACK_STEPS.findIndex((step) => step.status === order.status);
+
+  return (
+    <ol>
+      {TRACK_STEPS.map((step, index) => {
+        const done = index < currentIndex;
+        const current = index === currentIndex;
+        return (
+          <li key={step.status} className="flex gap-3">
+            <div className="flex flex-col items-center">
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                  done
+                    ? 'bg-green-600 text-white'
+                    : current
+                      ? 'bg-eatly text-white'
+                      : 'bg-gray-200 text-gray-500'
+                }`}
+              >
+                {done ? '✓' : index + 1}
+              </span>
+              {index < TRACK_STEPS.length - 1 ? (
+                <span className={`w-0.5 flex-1 ${done ? 'bg-green-500' : 'bg-gray-200'}`} />
+              ) : null}
+            </div>
+            <p
+              className={`pb-4 text-sm ${
+                current ? 'font-bold text-gray-900' : done ? 'text-gray-700' : 'text-gray-400'
+              }`}
+            >
+              {step.label}
+              {current ? <span className="ml-2 text-xs font-normal text-eatly">now</span> : null}
+            </p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 export default function OrderDetailPage() {
   const { orderId } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [error, setError] = useState('');
+  const [riderPosition, setRiderPosition] = useState(null);
 
   const orderQuery = useQuery({
     queryKey: ['order', orderId],
@@ -26,10 +97,41 @@ export default function OrderDetailPage() {
     retry: false,
   });
 
+  const socketStatus = useSocketStatus(true);
+  useOrderRoom(orderId, true);
+
+  function refreshOrder() {
+    queryClient.invalidateQueries({ queryKey: ['order', orderId] });
+    queryClient.invalidateQueries({ queryKey: ['orders'] });
+  }
+
+  useSocketEvent('order:status', (payload) => {
+    if (payload?.orderId === orderId) refreshOrder();
+  });
+  useSocketEvent('order:cancelled', (payload) => {
+    if (payload?.orderId === orderId) refreshOrder();
+  });
+  useSocketEvent('order:rider-location', (payload) => {
+    if (payload?.orderId === orderId) {
+      setRiderPosition({ lat: payload.lat, lng: payload.lng });
+    }
+  });
+
   const cancelMutation = useMutation({
     mutationFn: () => cancelOrderApi(orderId, 'Cancelled by customer'),
     onSuccess: (order) => {
       queryClient.setQueryData(['order', orderId], order);
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      setError('');
+    },
+    onError: (err) => setError(apiErrorMessage(err)),
+  });
+
+  const devMutation = useMutation({
+    mutationFn: () => devAdvanceOrder(orderId),
+    onSuccess: (order) => {
+      queryClient.setQueryData(['order', orderId], order);
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
       setError('');
     },
     onError: (err) => setError(apiErrorMessage(err)),
@@ -62,6 +164,9 @@ export default function OrderDetailPage() {
 
   const order = orderQuery.data;
   const canCancel = CANCELLABLE_STATUSES.includes(order.status);
+  const hasRider = Boolean(order.rider);
+  const canSimulate = import.meta.env.DEV && !hasRider && ['READY', 'PICKED_UP'].includes(order.status);
+  const isActive = !TERMINAL_STATUSES.includes(order.status);
 
   function handleCancel() {
     const confirmed = window.confirm('Cancel this order? This cannot be undone.');
@@ -74,11 +179,23 @@ export default function OrderDetailPage() {
         <button onClick={() => navigate('/orders')} className="text-xl" aria-label="Back">
           ←
         </button>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-bold ${statusChipClass(order.status)}`}
-        >
-          {statusLabel(order.status)}
-        </span>
+        <div className="flex items-center gap-2">
+          <span
+            className={`flex items-center gap-1 text-[11px] font-medium ${
+              socketStatus === 'connected' ? 'text-green-600' : 'text-gray-400'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                socketStatus === 'connected' ? 'bg-green-500' : 'bg-gray-300'
+              }`}
+            />
+            {socketStatus === 'connected' ? 'Live' : 'Offline'}
+          </span>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusChipClass(order.status)}`}>
+            {statusLabel(order.status)}
+          </span>
+        </div>
       </div>
 
       <h1 className="mt-3 text-lg font-extrabold">{order.orderNo}</h1>
@@ -89,13 +206,88 @@ export default function OrderDetailPage() {
       {error ? (
         <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
       ) : null}
-      {order.cancelReason ? (
-        <div className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-600">
-          Cancelled: {order.cancelReason}
-        </div>
-      ) : null}
 
       <section className="mt-4 rounded-xl border border-gray-200 bg-white p-4">
+        <h2 className="text-sm font-bold">Order tracking</h2>
+        <div className="mt-3">
+          <StepTracker order={order} />
+        </div>
+        {order.prepTimeMin && ['ACCEPTED', 'PREPARING'].includes(order.status) ? (
+          <p className="rounded-lg bg-purple-50 px-3 py-2 text-xs font-semibold text-purple-800">
+            The restaurant is preparing your food. Estimated prep time: {order.prepTimeMin} min.
+          </p>
+        ) : null}
+      </section>
+
+      {hasRider ? (
+        <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                Your delivery partner
+              </p>
+              <p className="text-sm font-bold">{order.rider.name || 'Rider'}</p>
+              <p className="text-xs text-gray-500">
+                {[order.rider.vehicleType, order.rider.vehicleNo].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+            {order.rider.phone ? (
+              <a
+                href={`tel:${order.rider.phone}`}
+                className="rounded-full border border-eatly px-3 py-1.5 text-xs font-bold text-eatly"
+              >
+                📞 Call
+              </a>
+            ) : null}
+          </div>
+          <div className="mt-3">
+            <Suspense fallback={<div className="h-56 w-full rounded-xl bg-gray-100" />}>
+              <TrackingMap
+                restaurantLocation={order.restaurant?.location}
+                customerLocation={order.address?.location}
+                riderPosition={riderPosition}
+              />
+            </Suspense>
+            <p className="mt-1 text-[11px] text-gray-400">
+              {riderPosition
+                ? 'Your rider moves on the map as they travel.'
+                : 'The rider’s position appears here once they start moving.'}
+            </p>
+          </div>
+        </section>
+      ) : null}
+
+      {isActive ? (
+        <section className="mt-3 rounded-xl border border-green-200 bg-green-50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-green-700">
+                Cash to pay on delivery
+              </p>
+              <p className="text-xl font-extrabold text-green-900">
+                {formatPaise(order.cashToCollect)}
+              </p>
+            </div>
+            {order.deliveryOtp ? (
+              <div className="rounded-lg bg-white px-3 py-2 text-center ring-1 ring-green-200">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-green-700">
+                  Delivery OTP
+                </p>
+                <p className="text-lg font-extrabold tracking-[0.3em] text-green-900">
+                  {order.deliveryOtp}
+                </p>
+              </div>
+            ) : null}
+          </div>
+          {order.deliveryOtp ? (
+            <p className="mt-2 text-xs text-green-800">
+              Share this OTP with the delivery partner when your food arrives.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="text-sm font-bold">Items</h2>
         <ul className="mt-2 divide-y divide-gray-100">
           {order.items.map((item, index) => (
@@ -188,6 +380,20 @@ export default function OrderDetailPage() {
           ))}
         </ol>
       </section>
+
+      {canSimulate ? (
+        <button
+          onClick={() => devMutation.mutate()}
+          disabled={devMutation.isPending}
+          className="mt-4 w-full rounded-xl border border-dashed border-purple-300 bg-purple-50 px-4 py-3 text-sm font-bold text-purple-700 disabled:opacity-60"
+        >
+          {devMutation.isPending
+            ? 'Simulating…'
+            : order.status === 'READY'
+              ? 'Dev: simulate pickup'
+              : 'Dev: simulate delivery'}
+        </button>
+      ) : null}
 
       {canCancel ? (
         <button

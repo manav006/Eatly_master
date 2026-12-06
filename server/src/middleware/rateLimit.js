@@ -44,3 +44,18 @@ export const uploadLimiter = rateLimit({
     meta: null,
   },
 });
+
+// GPS pings: at most one per second on average.
+export const locationLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: skipInTest,
+  message: {
+    success: false,
+    data: null,
+    error: { code: 'RATE_LIMITED', message: 'Too many location updates. Please slow down.' },
+    meta: null,
+  },
+});

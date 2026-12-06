@@ -6,8 +6,8 @@ of its work. See `docs/EATLY_MASTER_REFERENCE.md` (Section 14) for the format.
 ## Phase checklist
 
 ```
-[x] Phase 0  Setup          [ ] Phase 5  Order flow
-[x] Phase 1  Auth & users   [ ] Phase 6  Delivery
+[x] Phase 0  Setup          [x] Phase 5  Order flow
+[x] Phase 1  Auth & users   [x] Phase 6  Delivery
 [x] Phase 2  Restaurant     [ ] Phase 7  Admin panel
 [x] Phase 3  Discovery      [ ] Phase 8  Engagement
 [x] Phase 4  Cart/payments  [ ] Phase 9  Launch
@@ -447,6 +447,148 @@ No new env vars. No migrations.
 NEXT STEP:
 - Begin **Phase 5 (Order flow, real time)**: Socket.IO (`realtime/socket.js`), restaurant-side order queue (`/restaurant-portal/orders` accept/preparing/ready + status transitions), customer live tracking (`/orders/:id/track`), and the order-state sweeps job. Do NOT start Phase 6.
 
+## Session 8 - 2026-12-06 - opencode / SubQ Savant 1.4
+
+Done (Phase 5 - restaurant order flow, realtime updates and customer tracking; no payment code):
+- **Socket.IO** `server/src/realtime/socket.js`: JWT auth on every connection (`auth.token`), rooms `user:{userId}`, `restaurant:{restaurantId}` (owner/staff), `admin`, and `order:{orderId}` (customer's own orders via `order:join`). Emitters: `emitNewOrder`, `emitOrderStatus`, `emitOrderCancelled`. Attached to the same HTTP server in `server.js`.
+- **Order state machine** `server/src/modules/orders/stateMachine.js`: Section 7 transitions plus WHO may do each move (restaurant/customer/rider/admin/system), timestamp fields, rejection/cancellation reasons. `409 INVALID_STATUS_TRANSITION` and `403 ACTION_NOT_ALLOWED` errors.
+- **Order model** (`modules/orders/model.js`): added `rejectedAt`, `rejectReason`, `cancelledAt`. Orders now store a 4-digit `deliveryOtp` generated at placement (exposed on the customer detail endpoint).
+- **Restaurant order queue** (`modules/orders/restaurant.{routes,controller,service,schema}.js`) mounted at `/api/v1/restaurant-portal/orders` (owner or staff): list (status/from/to/page/limit, meta includes `acceptTimeoutMin`), detail, accept (`prepTimeMin`), reject (`reason`), preparing, ready. Every query is scoped to the caller's own restaurant.
+- **Timeout sweep** `server/src/jobs/sweeps.js`: node-cron every 30 seconds; `sweepStaleOrders()` auto-rejects PLACED orders older than `acceptTimeoutMin` (new setting, default 3) with an atomic `findOneAndUpdate`, so running twice is safe. `startSweeps()` is called from `server.js`.
+- **Events on existing flows**: placing an order emits `order:new` to the restaurant; customer cancel emits `order:status` + `order:cancelled`.
+- **Dev route** `POST /api/v1/dev/orders/:id/advance` (`modules/orders/dev.{routes,controller}.js` + `advanceDevOrder` in service): READY -> PICKED_UP -> DELIVERED, owner or admin only, blocked with `403 DEV_ONLY` when `NODE_ENV=production`. DELIVERED sets `deliveredAt` and `cashCollectedAt`.
+- **Swagger** v0.7.0: new Restaurant orders / Realtime / Dev tags, 7 new paths, updated order status docs.
+- **Seed** prints the owner phone number for each of the 3 restaurants (Maharaja +919000000006, Pizza +919000000007, Biryani +919000000008).
+- **Tests** `server/tests/orderFlow.test.js` (13 new): full happy path, invalid transitions, actor rules, cross-restaurant isolation, list meta, reject reason, sweep (including running twice), dev route blocked in production and ownership, socket auth (missing/invalid token), `order:new` delivery, `order:status` delivery and order-room permissions. **Full suite: 92 tests passing (9 suites).**
+- **Client**:
+  - `lib/socket.js` - socket singleton + `useSocketStatus`, `useSocketEvent`, `useOrderRoom` hooks (disconnect on logout in `App.jsx`).
+  - `api/restaurant.js` - restaurant order API calls; `api/cart.js` - `devAdvanceOrder`.
+  - `areas/restaurant/RestaurantOrders.jsx` - Live Orders board at `/restaurant/orders` (New / Preparing / Ready / History tabs), repeating sound alarm with "Enable sound" (remembered in localStorage), countdown to accept, order cards (items, variants/add-ons, instructions, cash to collect, address), accept with prep-time choices 10/15/20/30/45, reject with preset or custom reason, start preparing, mark ready, connection dot, refetch on reconnect, history tab with from/to date filter. Linked from the dashboard.
+  - `areas/customer/OrderDetailPage.jsx` - tracking page: step tracker (rejected/cancelled states), live updates over the socket, prep time, delivery OTP, cash to pay, cancel while PLACED, and a dev-only "simulate pickup/delivery" button.
+  - `OrdersPage.jsx` - live status updates; `CheckoutPage.jsx` - after placing an order it opens the tracking page (`/orders/:id`).
+  - `ProfilePage.jsx` - added a **Log out** button (customer area) so you can switch accounts; the restaurant/admin header already had one. Logout also disconnects the socket.
+  - `npm run build` succeeds.
+
+In progress:
+- Nothing half-done. Verified: 92 server tests pass, client builds. Manual two-window walkthrough needs the owner (instructions below).
+
+Deviations:
+- `restaurant_staff` can call the order routes, but staff accounts have no link to a restaurant yet (that is P2), so a staff login gets `404 RESTAURANT_NOT_FOUND` until staff accounts are designed.
+- `order:new` carries a small payload (`orderId`, `orderNo`, `status`, `at`) instead of the full order; the client refetches immediately, which keeps one source of truth.
+- The dev simulator attributes the move to `rider` in the timeline (there is no rider app yet). Phase 6 will replace it with real rider actions.
+- Rider assignment, rider app and live map tracking were intentionally NOT built (Phase 6).
+
+Bugs / TODO:
+- First `npm test` of a run can still fail with mongodb-memory-server "Instance failed to start within 10000ms"; re-run and it passes. Known since Session 2.
+- Sound alerts need one click in the browser first (browser autoplay rule). The "Enable sound" button does that.
+- The restaurant board polls every 30 s as a fallback if the socket cannot connect.
+
+How to run:
+```
+# Terminal 1 (API + Socket.IO + sweeps)
+cd server
+npm install
+npm run seed            # prints the 3 restaurant owner phone numbers
+npm run dev             # http://localhost:5000  (docs: /api-docs)
+
+# Terminal 2 (web)
+cd client
+npm install
+npm run dev             # http://localhost:5173
+
+# Tests (server folder) - 92 tests
+npm test
+```
+No new env vars required (`VITE_SOCKET_URL` is optional; the client derives the socket URL from `VITE_API_URL`).
+
+NEXT STEP:
+- Begin **Phase 6 (Delivery)**: rider profiles and KYC, online/offline, nearest-rider assignment with offer timeout, rider app, live location and delivery OTP verification, then earnings. Do NOT start Phase 7.
+
+## Session 9 - 2026-12-06 - opencode / SubQ Savant 1.4
+
+Done (Phase 6 - delivery partners (riders); no payment gateway, COD only; Phase 7 NOT started):
+- **Models** `server/src/modules/delivery/model.js`: `RiderProfile` (user unique, vehicleType/vehicleNo/licenseNo, kycStatus pending/approved/rejected/blocked, rejectReason, kycDocs, isOnline, location 2dsphere, lastSeenAt, cashInHand, bank) and `Delivery` (order unique, rider, status searching/assigned/reached_restaurant/picked_up/delivered/cancelled, offers with response pending/accepted/declined/expired, timestamps, distanceKm, earning).
+- **Constants** `config/constants.js`: RIDER_KYC_STATUS, VEHICLE_TYPES, DELIVERY_STATUS, OFFER_RESPONSE, RIDER_KYC_DOCUMENT_TYPES. **No new order statuses** - assignment is tracked with order.rider + deliveries.
+- **Settings**: `riderSearchRadiusKm` 5, `riderOfferTimeoutSec` 30, `riderAlertMin` 5, `riderBasePay` 2000 paise, `riderPerKm` 600 paise.
+- **Assignment engine** `modules/delivery/assignment.service.js`: starts when the restaurant ACCEPTS; `$geoNear` picks the nearest approved online rider with a fresh location (2 min), not busy, not already offered; pending offer with expiry; emits `rider:offer`; accept sets order.rider + assigned and emits rider info to customer/restaurant (`order:status`); decline/expiry moves to the next rider; `expireOffersAndReassign` is atomic and safe to run twice; admin alert after `riderAlertMin`; `cancelDeliveryForOrder` on cancel/reject.
+- **Rider API** `modules/delivery/rider.{routes,controller,service,schema}.js` at `/api/v1/rider` (role rider): register (role upgrade), KYC upload (private Cloudinary docs, rejected riders can resubmit), me, online/offline (approved only), location (rate limited), offers (get/accept/decline), active delivery, delivery history, reached / picked-up (order must be READY) / delivered (4-digit OTP), earnings (today/week/all-time/cash in hand/list).
+- **Sockets** `realtime/socket.js`: `rider:location` from riders (throttled 2 s, updates the profile, forwards `order:rider-location` to that order's customer room only); emitters for offers, assignment and admin alerts.
+- **Sweeps** `jobs/sweeps.js`: `sweepRiderOffers()` every 15 s.
+- **Admin** `GET /admin/riders?status`, `GET /admin/riders/:id` (signed temporary KYC URLs), `PATCH .../approve / reject / block`.
+- **Dev route**: `POST /dev/orders/:id/advance` now refuses with `409 DEV_RIDER_ASSIGNED` when a real rider is assigned.
+- **Swagger** v0.8.0: Rider + Admin rider paths, Realtime event docs.
+- **Seed**: 2 approved riders (Parul University, Waghodia ~22.30, 73.36, offline) reusing the seeded rider users; prints rider phones. Restaurant owners already had fixed phones.
+- **Tests** `server/tests/delivery.test.js` (14 new): registration/approval, unapproved rider cannot go online, reject + resubmit, nearest rider, skip offline/unapproved/stale/busy, accept, decline to next rider, expiry + sweep twice, cancel frees rider, picked-up requires READY, OTP delivered + earning/cashInHand, cross-rider isolation, socket auth, rider:offer, customer-only rider location. **Full suite: 106 tests passing (10 suites).**
+- **Client**:
+  - `api/rider.js`, `api/admin.js` (rider admin calls), `lib/useAlarm.js` (shared alarm hook, also used by the restaurant board).
+  - Rider area: `RiderHome` dispatcher, `RiderRegistration` (vehicle details + private KYC document upload), `RiderApprovalStatus` (pending/rejected/blocked + resubmit), `RiderDashboard` (online switch, today earnings + cash in hand, GPS watch every 10 s while online, permission-denied message, keep-screen-on warning, offer pop-up with countdown + repeating sound, active delivery), `OfferPopup`, `ActiveDelivery` (Maps directions, reached, picked up gated by READY, delivered with OTP, collect-cash label), `RiderEarnings`, `RiderHistory`.
+  - Customer tracking `OrderDetailPage`: rider name/vehicle/call link, lazy-loaded Leaflet `TrackingMap` (restaurant, customer, moving rider from `order:rider-location`), dev simulator hidden once a rider is assigned.
+  - Restaurant Live Orders: rider name/phone and reached/picked-up state on the card.
+  - Admin: `AdminRiders` (pending/approved/blocked/rejected tabs) and `RiderReview` (KYC docs with signed links, approve/reject with reason/block), linked from `/admin`; routes `/admin/riders` and `/admin/riders/:riderId`.
+  - `npm run build` succeeds (Leaflet is a separate lazy chunk).
+
+In progress:
+- Nothing half-done. Verified: 106 server tests pass, client builds. The manual three-window walkthrough needs the owner.
+
+Deviations:
+- **The order keeps its status while a rider is assigned** (the owner's rule: no new statuses). `RIDER_ASSIGNED` still exists in the enum but is not used by the assignment engine. The rider can pick up only once the restaurant marks the order READY.
+- `rider:location` updates the rider profile and forwards to the customer, but does not write to the order or delivery (the `deliveries` record is the trace).
+- Rider KYC documents reuse `POST /uploads/document` (private Cloudinary), same as restaurants.
+- The admin rider screens are minimal review pages (Phase 7 will build the full admin panel).
+- The rider area uses the existing app header (with logout) plus mobile-first pages; no separate bottom nav.
+
+Bugs / TODO:
+- First `npm test` of a run can still fail with mongodb-memory-server "Instance failed to start within 10000ms"; re-run and it passes. Known since Session 2.
+- Browser GPS needs HTTPS or localhost; on a phone over the LAN the location permission may not work until the app is served over HTTPS.
+- Seeded riders start at Parul University (Waghodia), ~17 km from the Vadodara restaurants, which is outside the 5 km search radius. For a delivery test, pick a customer location near the riders (or move the pin in /location). This is intentional so the owner can see how the radius works.
+- Not implemented on purpose (later phases): full admin panel (Phase 7), reviews/favourites/notifications (Phase 8).
+
+How to run:
+```
+# Terminal 1 (API + Socket.IO + sweeps)
+cd server
+npm install
+npm run seed            # prints rider + owner phones
+npm run dev             # http://localhost:5000  (docs: /api-docs)
+
+# Terminal 2 (web)
+cd client
+npm install
+npm run dev             # http://localhost:5173
+
+# Tests (server folder) - 106 tests
+npm test
+```
+No new env vars. The rider seed phones are `9000000004` (Sam) and `9000000005` (Neha); OTP `123456`.
+
+NEXT STEP:
+- Begin **Phase 7 (Admin panel)**: dashboard KPIs, order monitoring, users, settings, coupons/banners, zones, payouts and reports on top of the minimal admin screens. Do NOT start Phase 8.
+
+## Session 10 - 2026-12-06 - opencode / SubQ Savant 1.4
+
+Done (fix: the rider never received offers):
+- **Diagnosis against the real dev database**: rider Sam's GPS `[73.3644, 22.2920]` was **18.1 km** from the nearest seeded restaurant (Vadodara centre). Rider search uses `riderSearchRadiusKm` (5 km) around the restaurant, so no rider was ever found.
+- `server/src/seed/seed.js` - demo restaurants moved next to the seeded riders near **Parul University, Waghodia** (`SEED_CENTER` 22.30, 73.36; restaurant points 73.355/22.302, 73.365/22.305, 73.358/22.295; addresses updated to Waghodia pincodes). Re-ran `npm run seed`; riders are now 0.6 km from Maharaja Thali.
+- `client/src/store/locationStore.js` - `DEFAULT_MAP_CENTER` now points at the same area, so the location picker opens where the demo restaurants are.
+- `server/src/modules/delivery/rider.service.js` - going online now refreshes `lastSeenAt` when a position is already known, so a rider who just tapped Online is eligible for the next 2 minutes even if the browser has no GPS yet (the GPS watch keeps it fresh after that).
+
+In progress:
+- Nothing half-done. Full suite re-run: **106 tests passing**.
+
+Deviations:
+- The launch demo area is now Parul University (Waghodia), Vadodara, instead of Vadodara centre. The city is still Vadodara.
+
+Bugs / TODO:
+- After re-seeding both riders are offline again - tap the Online switch in /rider.
+- A saved customer location in the browser is kept: use "Change" in the location bar and pick the Parul area again.
+- One old demo order stays in "searching" from before the move; it may pop up as an offer with an old distance. Ignore or reject it.
+
+How to run:
+- No commands needed beyond restarting the dev server if it was running (`npm run dev`). The seed was already applied.
+
+NEXT STEP:
+- Begin **Phase 7 (Admin panel)**. Do NOT start Phase 8.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -459,3 +601,6 @@ NEXT STEP:
 | 5 | 18 Oct 2026 | opencode / big-pickle | Phase 4 done: cart module, coupon rules, server-side quote (delivery/packaging/platform/GST maths), orders with state machine + cancel/refund, Razorpay wrapper (idempotent raw-body HMAC webhook + checkout verify), seeded coupons, Swagger v0.5.0, 43 new tests (90 total); client cart/checkout/orders pages, customise-sheet add flow with mismatch confirm, cart badge, Razorpay checkout. | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |
 | 6 | 5 Dec 2026 | opencode / SubQ Savant 1.4 | Payment system removed completely: payments module + tests + razorpay dependency deleted, PAYMENT_PENDING/PAYMENT_FAILED statuses and payment fields gone, orders start at PLACED with cashToCollect/cashCollectedAt, cancel only before acceptance (no refunds), codEnabled removed, seed:reset script, Swagger v0.6.0, 79 tests passing; client checkout is COD-only with no payment choice or test-payment sheet. | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |
 | 7 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed location gating (home/list/search only load after a location is picked) and the ~101.5 km checkout distance (address form no longer defaults to Ahmedabad coordinates; GPS / delivery-location buttons; "Current" address is now saved correctly with city + pincode). | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |
+| 8 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 5 done: authenticated Socket.IO (rooms + order:new/order:status/order:cancelled), state machine with actor rules and timestamps, restaurant order queue (list/accept/reject/preparing/ready, own restaurant only), 30-second idempotent accept-timeout sweep, dev advance route (blocked in production), Swagger v0.7.0, seed prints restaurant owner phones, 13 new tests (92 total); client live orders board with repeating sound/countdown/actions/history date filter, customer tracking page with step tracker/OTP/live updates/dev simulator, live orders list. | Phase 6: Delivery (rider app, assignment, live location, OTP) |
+| 9 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 6 done: RiderProfile + Delivery models, assignment engine ($geoNear nearest rider, offers with expiry, decline/expiry to next rider, admin alert), rider API (register/KYC/online/location/offers/deliveries/OTP/earnings), rider socket location forwarded to the order customer, 15-second offer sweep, admin rider moderation, dev route refuses when a rider is assigned, Swagger v0.8.0, seeded approved riders, 14 new tests (106 total); client rider app (registration/KYC, approval screens, online toggle + GPS, offer popup with sound, active delivery with Maps links and OTP, earnings, history), customer tracking map + rider card, rider info on the restaurant board, admin rider review pages. | Phase 7: Admin panel (dashboard, order monitoring, settings, coupons, zones, payouts) |
+| 10 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed "rider gets no order": the rider's GPS was 18.1 km from the nearest restaurant (5 km search radius). Demo restaurants moved to the Parul University area in the seed (applied), default map centre updated, going online refreshes lastSeenAt when a position is known. 106 tests passing. | Phase 7: Admin panel |

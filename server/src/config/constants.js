@@ -47,3 +47,30 @@ export const ORDER_STATUS = {
   CANCELLED: 'CANCELLED',
   REJECTED: 'REJECTED',
 };
+
+export const RIDER_KYC_STATUS = {
+  PENDING: 'pending',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  BLOCKED: 'blocked',
+};
+
+export const VEHICLE_TYPES = ['bike', 'scooter', 'cycle', 'car'];
+
+export const DELIVERY_STATUS = {
+  SEARCHING: 'searching',
+  ASSIGNED: 'assigned',
+  REACHED_RESTAURANT: 'reached_restaurant',
+  PICKED_UP: 'picked_up',
+  DELIVERED: 'delivered',
+  CANCELLED: 'cancelled',
+};
+
+export const OFFER_RESPONSE = {
+  PENDING: 'pending',
+  ACCEPTED: 'accepted',
+  DECLINED: 'declined',
+  EXPIRED: 'expired',
+};
+
+export const RIDER_KYC_DOCUMENT_TYPES = ['selfie', 'licence', 'vehicle_rc', 'id_proof', 'other'];

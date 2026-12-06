@@ -1,15 +1,25 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchOrders } from '../../api/cart.js';
+import { useSocketEvent } from '../../lib/socket.js';
 import { formatPaise, formatDateTime, statusChipClass, statusLabel } from '../../lib/format.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
 
 export default function OrdersPage() {
+  const queryClient = useQueryClient();
   const ordersQuery = useQuery({
     queryKey: ['orders', 1],
     queryFn: () => fetchOrders({ page: 1, limit: 20 }),
     retry: false,
+  });
+
+  // Live status updates while the list is open.
+  useSocketEvent('order:status', () => {
+    queryClient.invalidateQueries({ queryKey: ['orders'] });
+  });
+  useSocketEvent('order:cancelled', () => {
+    queryClient.invalidateQueries({ queryKey: ['orders'] });
   });
 
   if (ordersQuery.isLoading) {

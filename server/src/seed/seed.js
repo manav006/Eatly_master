@@ -7,8 +7,10 @@ import { Restaurant } from '../modules/restaurants/model.js';
 import { MenuCategory, MenuItem } from '../modules/menu/model.js';
 import { ensureDefaultSettings } from '../modules/settings/service.js';
 import { Coupon } from '../modules/coupons/model.js';
+import { RiderProfile } from '../modules/delivery/model.js';
 
-const SEED_CENTER = { lat: 22.3072, lng: 73.1812, label: 'Vadodara, Gujarat' };
+const SEED_CENTER = { lat: 22.3, lng: 73.36, label: 'Parul University, Waghodia (Vadodara)' };
+const RIDER_SEED_LOCATION = { lat: 22.3, lng: 73.36, label: 'Parul University, Waghodia' };
 
 const DEMO_USERS = [
   { phone: '+919000000001', name: 'Eatly Admin', role: 'admin', email: 'admin@eatly.test' },
@@ -19,6 +21,11 @@ const DEMO_USERS = [
   { phone: '+919000000006', name: 'Maharaja Owner', role: 'restaurant_owner', email: 'maharaja@eatly.test' },
   { phone: '+919000000007', name: 'Pizza Owner', role: 'restaurant_owner', email: 'pizza@eatly.test' },
   { phone: '+919000000008', name: 'Biryani Owner', role: 'restaurant_owner', email: 'biryani@eatly.test' },
+];
+
+const RIDERS = [
+  { phone: '+919000000004', vehicleType: 'bike', vehicleNo: 'GJ-06-AB-1234', licenseNo: 'GJ0620200001' },
+  { phone: '+919000000005', vehicleType: 'scooter', vehicleNo: 'GJ-06-CD-5678', licenseNo: 'GJ0620200002' },
 ];
 
 const WEEK_HOURS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(
@@ -38,8 +45,8 @@ const RESTAURANTS = [
     avgPrepTimeMin: 20,
     ratingAvg: 4.4,
     ratingCount: 214,
-    location: { type: 'Point', coordinates: [73.1812, 22.3072] },
-    address: { line1: '1 Sayaji Ganj', city: 'Vadodara', pincode: '390001' },
+    location: { type: 'Point', coordinates: [73.355, 22.302] },
+    address: { line1: '12 Parul University Road', city: 'Vadodara', pincode: '391760' },
     menu: [
       {
         category: 'Thali',
@@ -80,8 +87,8 @@ const RESTAURANTS = [
     avgPrepTimeMin: 30,
     ratingAvg: 4.1,
     ratingCount: 156,
-    location: { type: 'Point', coordinates: [73.1905, 22.3155] },
-    address: { line1: '12 Alkapuri Road', city: 'Vadodara', pincode: '390007' },
+    location: { type: 'Point', coordinates: [73.365, 22.305] },
+    address: { line1: '5 Limda Chowkdi', city: 'Vadodara', pincode: '391760' },
     menu: [
       {
         category: 'Pizzas',
@@ -139,8 +146,8 @@ const RESTAURANTS = [
     avgPrepTimeMin: 35,
     ratingAvg: 4.5,
     ratingCount: 321,
-    location: { type: 'Point', coordinates: [73.1725, 22.2988] },
-    address: { line1: '44 Fatehgunj', city: 'Vadodara', pincode: '390002' },
+    location: { type: 'Point', coordinates: [73.358, 22.295] },
+    address: { line1: '88 Waghodia Main Road', city: 'Vadodara', pincode: '391760' },
     menu: [
       {
         category: 'Biryani',
@@ -263,13 +270,53 @@ async function seedRestaurants() {
     }
 
     console.log(
-      `[seed] restaurant   ${spec.name.padEnd(18)} (${spec.slug})  ${spec.menu.length} categories, ${itemCount} items`
+      `[seed] restaurant   ${spec.name.padEnd(18)} owner ${owner.phone}  (${spec.slug})  ${spec.menu.length} categories, ${itemCount} items`
     );
   }
 }
 
-async function seedCoupons() {
-  const pizza = await Restaurant.findOne({ slug: 'pizza-junction' }).select('_id');
+async function seedRiders() {
+  for (const spec of RIDERS) {
+    const user = await User.findOne({ phone: spec.phone });
+    if (!user) {
+      console.warn(`[seed] Skipping rider ${spec.phone}: user not found.`);
+      continue;
+    }
+
+    await RiderProfile.findOneAndUpdate(
+      { user: user._id },
+      {
+        $set: {
+          user: user._id,
+          vehicleType: spec.vehicleType,
+          vehicleNo: spec.vehicleNo,
+          licenseNo: spec.licenseNo,
+          kycStatus: 'approved',
+          rejectReason: '',
+          isOnline: false,
+          location: {
+            type: 'Point',
+            coordinates: [RIDER_SEED_LOCATION.lng, RIDER_SEED_LOCATION.lat],
+          },
+          cashInHand: 0,
+          bank: {
+            holderName: user.name,
+            accountNoEncrypted: encryptValue('9999000011112222'),
+            ifsc: 'SBIN0001234',
+            upiId: `${spec.phone.slice(-4)}@eatly`,
+          },
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    console.log(
+      `[seed] rider      ${user.name.padEnd(12)} ${user.phone}  approved, offline (${RIDER_SEED_LOCATION.label})`
+    );
+  }
+}
+
+async function seedCoupons() {  const pizza = await Restaurant.findOne({ slug: 'pizza-junction' }).select('_id');
   const coupons = [
     {
       code: 'WELCOME10',
@@ -346,6 +393,7 @@ async function run() {
   }
 
   await seedRestaurants();
+  await seedRiders();
   await seedCoupons();
 
   await mongoose.disconnect();
@@ -358,6 +406,14 @@ async function run() {
   console.log('[seed] Demo phone numbers:');
   for (const data of DEMO_USERS) {
     console.log(`[seed]   ${data.role.padEnd(16)} ${data.phone}`);
+  }
+  console.log('[seed] Restaurant owner logins (for the /restaurant live orders board):');
+  for (const spec of RESTAURANTS) {
+    console.log(`[seed]   ${spec.name.padEnd(18)} ${spec.ownerPhone}`);
+  }
+  console.log('[seed] Rider logins (for /rider - approved, start offline):');
+  for (const spec of RIDERS) {
+    console.log(`[seed]   ${spec.phone}`);
   }
 }
 

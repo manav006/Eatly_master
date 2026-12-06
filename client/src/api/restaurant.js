@@ -68,3 +68,34 @@ export async function deleteItem(itemId) {
   const res = await api.delete(`/restaurant-portal/menu/items/${itemId}`);
   return envelope(res).data;
 }
+
+// Live order queue
+export async function listRestaurantOrders(params = {}) {
+  const res = await api.get('/restaurant-portal/orders', { params });
+  return { items: envelope(res).data, meta: envelope(res).meta };
+}
+
+export async function getRestaurantOrder(orderId) {
+  const res = await api.get(`/restaurant-portal/orders/${orderId}`);
+  return envelope(res).data;
+}
+
+export async function acceptRestaurantOrder(orderId, prepTimeMin) {
+  const res = await api.post(`/restaurant-portal/orders/${orderId}/accept`, { prepTimeMin });
+  return envelope(res).data;
+}
+
+export async function rejectRestaurantOrder(orderId, reason) {
+  const res = await api.post(`/restaurant-portal/orders/${orderId}/reject`, { reason });
+  return envelope(res).data;
+}
+
+export async function markRestaurantOrderPreparing(orderId) {
+  const res = await api.post(`/restaurant-portal/orders/${orderId}/preparing`);
+  return envelope(res).data;
+}
+
+export async function markRestaurantOrderReady(orderId) {
+  const res = await api.post(`/restaurant-portal/orders/${orderId}/ready`);
+  return envelope(res).data;
+}

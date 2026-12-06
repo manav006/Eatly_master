@@ -54,3 +54,9 @@ export async function cancelOrderApi(orderId, reason) {
   const { data } = await api.post(`/orders/${orderId}/cancel`, { reason });
   return data.data;
 }
+
+// Development-only simulator: READY -> PICKED_UP -> DELIVERED.
+export async function devAdvanceOrder(orderId) {
+  const { data } = await api.post(`/dev/orders/${orderId}/advance`);
+  return data.data;
+}

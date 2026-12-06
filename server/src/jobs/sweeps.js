@@ -1,0 +1,85 @@
+import cron from 'node-cron';
+import { ORDER_STATUS } from '../config/constants.js';
+import { getSetting } from '../modules/settings/service.js';
+import { Order } from '../modules/orders/model.js';
+import { emitOrderStatus } from '../realtime/socket.js';
+import { expireOffersAndReassign } from '../modules/delivery/assignment.service.js';
+
+const AUTO_REJECT_REASON = 'Restaurant did not respond';
+let task = null;
+let riderTask = null;
+
+// Auto-reject orders the restaurant did not answer in time.
+// Safe to run twice: the update only applies while the order is still PLACED.
+export async function sweepStaleOrders(now = new Date()) {
+  const acceptTimeoutMin = Number(await getSetting('acceptTimeoutMin')) || 3;
+  const cutoff = new Date(now.getTime() - acceptTimeoutMin * 60 * 1000);
+
+  const stale = await Order.find({
+    status: ORDER_STATUS.PLACED,
+    placedAt: { $lte: cutoff },
+  })
+    .select('_id')
+    .lean();
+
+  let rejected = 0;
+  for (const staleOrder of stale) {
+    const order = await Order.findOneAndUpdate(
+      { _id: staleOrder._id, status: ORDER_STATUS.PLACED },
+      {
+        $set: {
+          status: ORDER_STATUS.REJECTED,
+          rejectedAt: now,
+          rejectReason: AUTO_REJECT_REASON,
+        },
+        $push: {
+          timeline: {
+            status: ORDER_STATUS.REJECTED,
+            by: 'system',
+            note: AUTO_REJECT_REASON,
+            at: now,
+          },
+        },
+      },
+      { new: true }
+    );
+
+    if (order) {
+      rejected += 1;
+      emitOrderStatus(order, ORDER_STATUS.REJECTED, now);
+    }
+  }
+
+  return rejected;
+}
+
+// Expire old rider offers and retry assignment (every 15 seconds).
+export async function sweepRiderOffers(now = new Date()) {
+  return expireOffersAndReassign(now);
+}
+
+export function startSweeps() {
+  if (task) return task;
+  task = cron.schedule('*/30 * * * * *', () => {
+    sweepStaleOrders().catch((error) => {
+      console.warn('[sweeps] accept-timeout sweep failed:', error.message);
+    });
+  });
+  riderTask = cron.schedule('*/15 * * * * *', () => {
+    sweepRiderOffers().catch((error) => {
+      console.warn('[sweeps] rider offer sweep failed:', error.message);
+    });
+  });
+  return task;
+}
+
+export function stopSweeps() {
+  if (task) {
+    task.stop();
+    task = null;
+  }
+  if (riderTask) {
+    riderTask.stop();
+    riderTask = null;
+  }
+}

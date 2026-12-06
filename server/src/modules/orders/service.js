@@ -3,13 +3,20 @@ import { Cart } from '../cart/model.js';
 import { Restaurant } from '../restaurants/model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { haversineKm, round1 } from '../../utils/geo.js';
-import { ORDER_STATUS } from '../../config/constants.js';
+import { ORDER_STATUS, ROLES } from '../../config/constants.js';
 import { getSetting } from '../settings/service.js';
 import { isOpenRightNow } from '../restaurants/discovery.service.js';
 import { resolveCartItems, requireUsableCart, computeBill } from './pricing.js';
 import { validateCouponForCart, serializeCoupon } from '../coupons/service.js';
 import { applyStatus } from './stateMachine.js';
 import { Order } from './model.js';
+import { RiderProfile } from '../delivery/model.js';
+import {
+  emitNewOrder,
+  emitOrderStatus,
+  emitOrderCancelled,
+} from '../../realtime/socket.js';
+import { cancelDeliveryForOrder } from '../delivery/assignment.service.js';
 
 const SETTING_KEYS = [
   'serviceRadiusKm',
@@ -190,6 +197,7 @@ export async function createOrder(user, payload) {
     coupon: context.coupon ? context.coupon._id : null,
     couponCode: context.coupon ? context.coupon.code : null,
     instructions: payload.instructions || '',
+    deliveryOtp: String(crypto.randomInt(1000, 10000)),
     placedAt,
     timeline: [
       {
@@ -202,6 +210,8 @@ export async function createOrder(user, payload) {
   });
 
   await Cart.deleteOne({ user: user._id });
+
+  emitNewOrder(order);
 
   return {
     order: serializeOrder(order, { detail: true }),
@@ -235,10 +245,25 @@ export async function listOrders(user, query) {
 
 export async function getOrder(user, orderId) {
   const order = await Order.findOne({ _id: orderId, customer: user._id })
-    .populate('restaurant', 'name logoUrl phone')
+    .populate('restaurant', 'name logoUrl phone location')
+    .populate('rider', 'name phone')
     .lean();
   if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
-  return serializeOrder(order, { detail: true });
+
+  const view = serializeOrder(order, { detail: true });
+  if (order.rider) {
+    const profile = await RiderProfile.findOne({ user: order.rider._id })
+      .select('vehicleType vehicleNo')
+      .lean();
+    if (profile) {
+      view.rider = {
+        ...view.rider,
+        vehicleType: profile.vehicleType,
+        vehicleNo: profile.vehicleNo,
+      };
+    }
+  }
+  return view;
 }
 
 export async function cancelOrder(user, orderId, payload) {
@@ -262,6 +287,48 @@ export async function cancelOrder(user, orderId, payload) {
   order.cancelReason = reason;
   await order.save();
 
+  await cancelDeliveryForOrder(order._id);
+
+  emitOrderStatus(order, ORDER_STATUS.CANCELLED);
+  emitOrderCancelled(order, reason);
+
+  return serializeOrder(order, { detail: true });
+}
+
+// Development only: moves READY -> PICKED_UP -> DELIVERED so tracking can be
+// tested before the rider app exists. Blocked in production by the route.
+export async function advanceDevOrder(user, orderId) {
+  const order = await Order.findById(orderId).populate('restaurant', 'name');
+  if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+
+  if (user.role !== ROLES.ADMIN && String(order.customer) !== String(user._id)) {
+    throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+  }
+
+  if (order.rider) {
+    throw new ApiError(
+      409,
+      'DEV_RIDER_ASSIGNED',
+      'A real rider is assigned to this order. Use the rider app to continue.'
+    );
+  }
+
+  let next = null;
+  if (order.status === ORDER_STATUS.READY) next = ORDER_STATUS.PICKED_UP;
+  else if (order.status === ORDER_STATUS.PICKED_UP) next = ORDER_STATUS.DELIVERED;
+
+  if (!next) {
+    throw new ApiError(
+      409,
+      'DEV_ADVANCE_NOT_ALLOWED',
+      'The dev simulator only moves an order from READY to PICKED_UP and then DELIVERED.'
+    );
+  }
+
+  applyStatus(order, next, { by: 'rider', note: 'Simulated delivery (development)' });
+  await order.save();
+
+  emitOrderStatus(order, next);
   return serializeOrder(order, { detail: true });
 }
 
@@ -273,9 +340,16 @@ export function serializeOrder(order, { detail = false } = {}) {
         id: String(plain.restaurant._id),
         name: plain.restaurant.name,
         logoUrl: plain.restaurant.logoUrl || null,
-        ...(detail ? { phone: plain.restaurant.phone || null } : {}),
+        ...(detail
+          ? { phone: plain.restaurant.phone || null, location: plain.restaurant.location || null }
+          : {}),
       }
     : String(plain.restaurant);
+
+  const riderUser =
+    plain.rider && typeof plain.rider === 'object' && plain.rider.name !== undefined
+      ? plain.rider
+      : null;
 
   const base = {
     id: String(plain._id),
@@ -305,8 +379,20 @@ export function serializeOrder(order, { detail = false } = {}) {
     address: plain.addressSnapshot,
     couponCode: plain.couponCode || null,
     instructions: plain.instructions || '',
+    rider: riderUser
+      ? { id: String(riderUser._id), name: riderUser.name || '', phone: riderUser.phone || '' }
+      : null,
+    deliveryOtp: plain.deliveryOtp || null,
     prepTimeMin: plain.prepTimeMin ?? null,
     timeline: plain.timeline || [],
+    acceptedAt: plain.acceptedAt || null,
+    readyAt: plain.readyAt || null,
+    pickedUpAt: plain.pickedUpAt || null,
+    deliveredAt: plain.deliveredAt || null,
+    rejectedAt: plain.rejectedAt || null,
+    rejectReason: plain.rejectReason || null,
+    cancelledAt: plain.cancelledAt || null,
+    cancelledBy: plain.cancelledBy || null,
     cancelReason: plain.cancelReason || null,
     createdAt: plain.createdAt,
     updatedAt: plain.updatedAt,

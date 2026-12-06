@@ -9,6 +9,12 @@ export const DEFAULT_SETTINGS = {
   deliveryFeePerExtraKm: 800,
   freeDeliveryAbove: 0,
   platformFee: 500,
+  acceptTimeoutMin: 3,
+  riderSearchRadiusKm: 5,
+  riderOfferTimeoutSec: 30,
+  riderAlertMin: 5,
+  riderBasePay: 2000,
+  riderPerKm: 600,
 };
 
 export async function ensureDefaultSettings() {

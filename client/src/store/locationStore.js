@@ -4,9 +4,9 @@ import { persist } from 'zustand/middleware';
 // Map centre used only before the customer has picked a location
 // (the launch city is Vadodara, Gujarat).
 export const DEFAULT_MAP_CENTER = {
-  lat: 22.3072,
-  lng: 73.1812,
-  label: 'Vadodara, Gujarat',
+  lat: 22.3,
+  lng: 73.36,
+  label: 'Parul University, Waghodia',
 };
 
 export const useLocationStore = create(
