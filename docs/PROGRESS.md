@@ -589,6 +589,36 @@ How to run:
 NEXT STEP:
 - Begin **Phase 7 (Admin panel)**. Do NOT start Phase 8.
 
+## Session 11 - 2026-12-06 - Codex
+
+Phase 7 Part A (server core) complete. The dashboard aggregates orders in MongoDB. Admins can search orders, cancel with a timeline reason, reassign a rider, review audit entries, update restaurant commission, unsuspend restaurants, block/unblock users and change live settings. Admin writes and audit entries commit together. Socket notifications follow commit. Rider acceptance and pickup/delivery use transactions so an admin intervention cannot leave half an assignment. The timeout sweep also closes deliveries on PLACED orders manually assigned before acceptance.
+
+Files changed (server paths relative to server/):
+
+- src/modules/admin/{routes,controller,schema,service,filters,operations,reporting,transaction}.js
+- src/modules/delivery/{model,assignment.service,rider.service}.js and src/modules/orders/{model,service,stateMachine}.js
+- src/modules/restaurants/service.js, src/modules/settings/service.js, src/realtime/socket.js, src/jobs/sweeps.js, src/middleware/error.js, src/utils/transaction.js
+- src/config/{swagger,adminSwagger}.js, tests/{admin.test,db}.js, docs/EATLY_MASTER_REFERENCE.md (sections 6, 7, 9 and 10), docs/PROGRESS.md
+
+Code/reference differences: the old API table mentioned refunds and a reassign URL. The shipped COD API uses cancel and reassign-rider. authenticate and socket handshakes already checked isActive. Restaurant search, per-request fee/assignment settings and per-restaurant minimum overrides also already existed. Audit entry creation, immediate socket disconnection and admin setting writes are new.
+
+Verification: npm test in server passed 115 tests across 11 suites (106 before Part A). Checked role restrictions on every documented admin operation, IST dashboard totals, quote changes, order search, cancellation socket recipients, block/disconnect, concurrent targeted offers, rollback when the audit insert fails, and legacy moderation audit records. Tests use an isolated single-node MongoDB replica set. The full suite passed on the target Node 20.20.2 and on the workstation default Node 26.14.0. Express served Swagger UI and its JSON document with all 23 admin operations. Production uses the existing Atlas deployment. No new package or environment variable.
+
+### Run and try Part A in PowerShell
+
+1. From the repository root, run `cd server` then `npm.cmd test`. These tests create their own temporary database and include orders and riders for every flow. For just the admin walkthrough tests run `npm.cmd test -- admin.test.js`.
+2. For manual testing, use the existing **development** Atlas configuration in server/.env. On a fresh development database run `npm.cmd run seed` once to create demo users. On an already seeded database skip this step. Run `npm.cmd run dev` from server.
+3. Open http://localhost:5000/api-docs. Under Auth expand POST /auth/otp/request, click **Try it out**, enter `{"phone":"9000000001"}`, then **Execute**. Use POST /auth/otp/verify with `{"phone":"9000000001","otp":"123456"}` (default development OTP). Copy data.accessToken from the response. Click **Authorize**, paste the token without quotes, click **Authorize** and close the dialog.
+4. Under Admin try GET /admin/dashboard. Look for ordersToday and seven entries in daily. Try GET /admin/orders with limit 1. Empty results are expected on a fresh seed. To create a test order, start the client in a second terminal with `cd client` and `npm.cmd run dev` from the repository root, open http://localhost:5173 and log in as customer 9000000002. Pick the Parul University area, add food from an open restaurant, choose an address nearby and place a COD order. Refresh the admin order list and copy data[0].id. Use that ID for GET /admin/orders/{id}.
+5. With a disposable order before pickup, try POST /admin/orders/{id}/reassign-rider with `{}`. A null offer means the delivery is searching. To target a rider, open the client in a private browser window, log in as seeded rider 9000000004, go online and allow location. In Swagger, GET /admin/riders?status=approved supplies the rider profile id. Send `{"riderId":"PASTE_ID_HERE"}` in reassign-rider. Have the rider accept. POST /admin/orders/{id}/cancel with `{"reason":"Demo cancellation"}`. Refresh order detail and check cancelledBy, timeline and rider. Repeat cancel to see 409.
+6. GET /admin/settings and write down platformFee. PUT /admin/settings with `{"platformFee":650}` (650 paise). GET /admin/audit-logs with action settings.update and inspect details.oldValues/newValues. Restore the original number with another PUT. Try -1 to see 400.
+7. Use GET /admin/users with role customer and q 9000000002. Copy the returned _id into PATCH /admin/users/{id}/block. Refresh the signed-in customer's profile. Their existing login now fails. PATCH /admin/users/{id}/unblock and log back in. Check the audit log with that targetId.
+8. To try commission changes, get a demo restaurant id from GET /admin/restaurants, note its commissionPct, PATCH /admin/restaurants/{restaurantId}/commission with `{"commissionPct":15}`, then restore its original value. On a suspended demo restaurant try PATCH /admin/restaurants/{restaurantId}/unsuspend and check that its status returns to approved.
+
+Assumptions and limits: Date filters use order creation time in IST, omitted bounds are open, and the seven-day series always includes today. Active restaurant means approved. PUT settings updates supplied keys only. Preferred assignment accepts a user or profile ID and overrides distance/freshness for an available approved online rider. Manual changes use integer paise. See Section 9 and Swagger for bounds. Realtime delivery requires a connected client on the current single Socket.IO server. The verification used isolated database fixtures; the manual Atlas/browser walkthrough is available above.
+
+NEXT STEP: Phase 7 Part B when requested.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -604,3 +634,4 @@ NEXT STEP:
 | 8 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 5 done: authenticated Socket.IO (rooms + order:new/order:status/order:cancelled), state machine with actor rules and timestamps, restaurant order queue (list/accept/reject/preparing/ready, own restaurant only), 30-second idempotent accept-timeout sweep, dev advance route (blocked in production), Swagger v0.7.0, seed prints restaurant owner phones, 13 new tests (92 total); client live orders board with repeating sound/countdown/actions/history date filter, customer tracking page with step tracker/OTP/live updates/dev simulator, live orders list. | Phase 6: Delivery (rider app, assignment, live location, OTP) |
 | 9 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 6 done: RiderProfile + Delivery models, assignment engine ($geoNear nearest rider, offers with expiry, decline/expiry to next rider, admin alert), rider API (register/KYC/online/location/offers/deliveries/OTP/earnings), rider socket location forwarded to the order customer, 15-second offer sweep, admin rider moderation, dev route refuses when a rider is assigned, Swagger v0.8.0, seeded approved riders, 14 new tests (106 total); client rider app (registration/KYC, approval screens, online toggle + GPS, offer popup with sound, active delivery with Maps links and OTP, earnings, history), customer tracking map + rider card, rider info on the restaurant board, admin rider review pages. | Phase 7: Admin panel (dashboard, order monitoring, settings, coupons, zones, payouts) |
 | 10 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed "rider gets no order": the rider's GPS was 18.1 km from the nearest restaurant (5 km search radius). Demo restaurants moved to the Parul University area in the seed (applied), default map centre updated, going online refreshes lastSeenAt when a position is known. 106 tests passing. | Phase 7: Admin panel |
+| 11 | 6 Dec 2026 | Codex | Phase 7 Part A server core, audited writes, order control, user blocking, settings, dashboard and Swagger. 115 tests passed. | Phase 7 Part B |

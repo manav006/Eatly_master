@@ -273,12 +273,13 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | carts | user (ref, unique), restaurant (ref), items[ {menuItem, variantId, addons[], quantity, note} ] |
 | orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, rejectedAt, rejectReason, cancelledAt, cancelledBy, cancelReason |
 | riderprofiles | user (ref, unique), vehicleType [bike, scooter, cycle, car], vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], rejectReason, kycDocs[ {type, number, publicId, format, verified} ], isOnline, location Point (2dsphere), lastSeenAt, cashInHand (integer paise), bank {holderName, accountNoEncrypted, ifsc, upiId} |
-| deliveries | order (ref, unique), rider (ref), status [searching, assigned, reached_restaurant, picked_up, delivered, cancelled], offers[ {rider, offeredAt, expiresAt, response [pending, accepted, declined, expired]} ], searchStartedAt, assignedAt, reachedRestaurantAt, pickedUpAt, deliveredAt, cancelledAt, alertedAt, distanceKm, earning (integer paise) |
+| deliveries | order (ref, unique), rider (ref), status [searching, assigned, reached_restaurant, picked_up, delivered, cancelled], offers[ {rider, offeredAt, expiresAt, response [pending, accepted, declined, expired]} ], searchStartedAt, reassignedAt (last admin restart), assignedAt, reachedRestaurantAt, pickedUpAt, deliveredAt, cancelledAt, alertedAt, distanceKm, earning (integer paise) |
 | coupons | code (unique), type [percent, flat], value, maxDiscount, minOrder, validFrom, validTo, usageLimit, perUserLimit, restaurant (nullable), isActive |
 | reviews | order (ref, unique), customer, restaurant, restaurantRating, riderRating, comment, restaurantReply |
 | notifications | user (ref), title, body, data, isRead |
 | payouts | partyType [restaurant, rider], party (ref), periodStart, periodEnd, gross, commission, taxes, net, status, reference |
-| settings | key (unique), value (mixed): fees, radius, default commission, timeouts, codEnabled |
+| settings | key (unique), value (mixed). Section 9 lists the numeric settings editable through the admin API. |
+| auditlogs | admin (ref users), action (e.g. settings.update), targetType, targetId (string ID, or platform for settings), details, at, timestamps. Sorted by at then _id descending. |
 | otps | phone, otpHash, attempts, expiresAt (TTL index, auto-deleted) |
 | refreshtokens | user (ref), tokenHash, device, expiresAt (TTL index) |
 
@@ -288,7 +289,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 ## Required indexes
 
 - restaurants: location: 2dsphere, and (status, isOpen). riderprofiles: location: 2dsphere, and (isOnline, kycStatus).
-- orders: (customer, createdAt desc), (restaurant, status, createdAt), (rider, status). users: phone unique. menuitems: (restaurant, category).
+- orders: (createdAt desc, _id desc), (customer, createdAt desc), (restaurant, status, createdAt), (rider, status). users: phone unique. menuitems: (restaurant, category).
 - otps and refreshtokens: TTL index on expiresAt.
 
 
@@ -306,6 +307,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | CANCELLED | Customer / Admin / System | (end) | Customer can cancel only while PLACED. Later cancellation needs admin. No refunds (COD only). |
 | REJECTED | Restaurant / System | (end) | Reason required. The timeout sweep uses "Restaurant did not respond". |
 
+- An admin may cancel from any nonterminal status, including PICKED_UP. The reason is stored on the order and its timeline entry has by = admin. Active delivery and offer recipients receive order:cancelled.
 - Every status change writes a timeline entry (`{ status, by, note, at }`) and emits Socket.IO events to the customer, restaurant and admin rooms (`order:status`; `order:cancelled` additionally for cancellations).
 - Only valid transitions are allowed, and only the right actor may make each move (restaurant, customer, rider, admin, system). Implemented in `modules/orders/stateMachine.js` with tests.
 - The accept-timeout sweep uses an atomic `findOneAndUpdate` with the expected status, so running it twice never double-processes an order.
@@ -345,14 +347,30 @@ These are **assumed starting values**. All of them must live in the **settings**
 | Taxes | GST on food, rate per item (default 5%). Fee GST handled per accounting advice |
 | Service radius | 8 km from restaurant to customer |
 | Minimum order | Rs 99 (per restaurant override allowed) |
-| Restaurant accept timeout | 3 minutes, then auto-reject and refund |
+| Restaurant accept timeout | 3 minutes, then auto-reject |
 | Rider offer timeout | 30 seconds per rider, then next nearest rider |
 | Rider earning | Rs 20 base + Rs 6 per km + bonuses (`riderBasePay` 2000 paise, `riderPerKm` 600 paise) |
 | Rider search | `riderSearchRadiusKm` 5 km, offer timeout `riderOfferTimeoutSec` 30 s, admin alert after `riderAlertMin` 5 min |
-| Cancellation | Free before restaurant accepts. After that only by admin; may be charged |
+| Cancellation | Customers can cancel while PLACED. Admins can cancel until the order reaches a terminal status. |
 | Payout cycle | Weekly to restaurants and riders (bank/UPI), computed from delivered orders |
 | Cash on Delivery | The only payment method for now. Customer pays cash to the rider; no gateway and no refunds. |
 
+
+### Admin settings and dashboard (Phase 7 Part A)
+
+PUT /admin/settings accepts a nonempty subset of these keys. GET returns their effective values, including defaults for missing records. The transaction records the supplied keys with oldValues and newValues. Fee changes apply to the next quote and order. Existing order snapshots keep their recorded amounts. A positive restaurant minimum overrides the platform minimum.
+
+| Editable keys | Inclusive range |
+|---|---|
+| serviceRadiusKm, riderSearchRadiusKm | 0.1 to 100 km |
+| minOrder | 0 to 1,000,000 paise |
+| defaultCommissionPct | 0 to 50% |
+| deliveryFeeBaseKm | 0 to 100 km |
+| platformFee, deliveryFeeBase, deliveryFeePerExtraKm, riderBasePay, riderPerKm | 0 to 100,000 paise each |
+| acceptTimeoutMin, riderAlertMin | 1 to 120 whole minutes |
+| riderOfferTimeoutSec | 1 to 600 whole seconds |
+
+Dashboard range metrics use order creation time and current order status. GMV sums delivered totals and average order value divides GMV by delivered count, rounded to whole paise (zero for no deliveries). Date-only bounds include the whole India Standard Time day. An omitted bound is open. Orders today and seven daily buckets always end on the current IST day. Active restaurants are approved, including those currently closed. Rider and restaurant counts reflect current state.
 
 ## Bill formula
 
@@ -422,12 +440,15 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | POST | /rider/deliveries/:id/reached / picked-up / delivered | D | Delivery steps (delivered needs OTP) |
 | GET | /rider/earnings | D | Today / week / all-time earnings, cash in hand, delivery list |
 | GET | /admin/dashboard | A | KPIs |
-| GET / PATCH | /admin/restaurants and /admin/restaurants/:id/approve / reject / suspend | A | Restaurant moderation |
+| GET / PATCH | /admin/restaurants, /admin/restaurants/:id and /admin/restaurants/:id/approve, reject, suspend, unsuspend, commission | A | Search name with q, filter status, paginate. Unsuspending restores approval and leaves the restaurant closed. |
 | GET / PATCH | /admin/riders and /admin/riders/:id/approve / reject / block | A | Rider moderation |
-| GET / POST | /admin/orders, /admin/orders/:id/refund / reassign / cancel | A | Order control |
-| CRUD | /admin/coupons, /admin/banners, /admin/zones | A | Marketing and zones |
-| GET / PUT | /admin/settings | A | Platform settings |
-| GET / POST | /admin/payouts | A | Generate and mark payouts |
+| GET | /admin/orders, /admin/orders/:id | A | Filter by status, restaurant ID, rider user ID, exact customerPhone, orderNo, from and to. Detail includes items and timeline. |
+| POST | /admin/orders/:id/cancel, /admin/orders/:id/reassign-rider | A | Cancel requires reason. Reassign works on active orders before pickup. Optional riderId (profile or user ID) prioritizes an approved, online, available rider regardless of distance or GPS age. Automatic selection uses normal eligibility rules. A busy or ineligible preferred rider returns 409 and preserves the prior assignment. |
+| GET / PATCH | /admin/users, /admin/users/:id/block, /admin/users/:id/unblock | A | Filter by role and literal name, phone or email search (q). Blocking disconnects sockets and invalidates access on subsequent authenticated requests. Admin accounts are protected. |
+| GET | /admin/audit-logs | A | Filters admin, action, targetType, targetId, from, to. All admin list endpoints accept page and limit. |
+| CRUD | /admin/coupons, /admin/banners, /admin/zones | A | Planned for a later admin part. |
+| GET / PUT | /admin/settings | A | Read effective settings or update selected keys within Section 9 bounds. Every successful admin write commits with its audit entry. |
+| GET / POST | /admin/payouts | A | Planned for a later admin part. |
 
 
 ## Realtime (Socket.IO) events
@@ -438,9 +459,10 @@ The Socket.IO server runs on the same HTTP server as the API. Every connection m
 |---|---|---|
 | order:new | server to restaurant room | { orderId, orderNo, status, at } - plays the alert sound on the restaurant board |
 | order:status | server to customer, restaurant, admin and order rooms | { orderId, status, at } (includes rider { name, phone, vehicleType, vehicleNo } when a rider is assigned) |
-| order:cancelled | server to customer, restaurant, admin and order rooms | { orderId, status: 'CANCELLED', reason, at } |
+| order:cancelled | server to customer, restaurant, admin and order rooms, plus affected riders on admin cancellation | { orderId, status: 'CANCELLED', reason, at } |
 | order:join / order:leave | customer to server | Join/leave order:{orderId} (own orders only) |
 | rider:offer | server to rider room | { deliveryId, orderId, restaurantName, pickupAddress, dropAddress, distanceKm, earning, expiresAt } |
+| rider:assignment-ended | server to the previously assigned or offered rider | { orderId, deliveryId } after admin reassignment |
 | rider:delivery-assigned | server to rider room | { deliveryId, orderId } after accepting an offer |
 | rider:location | rider to server | { lat, lng, heading } - updates the rider profile and is forwarded to the order customer |
 | order:rider-location | server to the order customer | { orderId, lat, lng, heading, at } - only for that order's customer |
