@@ -10,10 +10,13 @@ import {
   suspendRestaurant,
 } from '../restaurants/service.js';
 
+import { literalSearch } from './filters.js';
+import { getSetting } from '../settings/service.js';
+
 export async function listRestaurants({ status, q, page, limit }) {
   const filter = {};
   if (status) filter.status = status;
-  if (q) filter.name = { $regex: q, $options: 'i' };
+  if (q) filter.name = literalSearch(q);
 
   const [items, total] = await Promise.all([
     Restaurant.find(filter)
@@ -46,7 +49,7 @@ export async function getRestaurantForAdmin(id) {
 
 export async function approve(id, commissionPct) {
   const restaurant = await findRestaurantOrThrow(id);
-  await approveRestaurant(restaurant, commissionPct);
+  await approveRestaurant(restaurant, commissionPct ?? await getSetting('defaultCommissionPct'));
   return serializeRestaurant(restaurant, { forAdmin: true });
 }
 

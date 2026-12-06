@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RESTAURANT_STATUS, RIDER_KYC_STATUS, DEFAULT_COMMISSION_PCT } from '../../config/constants.js';
+import { RESTAURANT_STATUS, RIDER_KYC_STATUS } from '../../config/constants.js';
 
 export const listRestaurantsQuerySchema = z.object({
   status: z.enum(Object.values(RESTAURANT_STATUS)).optional(),
@@ -9,7 +9,7 @@ export const listRestaurantsQuerySchema = z.object({
 });
 
 export const approveRestaurantSchema = z.object({
-  commissionPct: z.coerce.number().min(0).max(100).default(DEFAULT_COMMISSION_PCT),
+  commissionPct: z.number().min(0).max(50).optional(),
 });
 
 export const rejectRestaurantSchema = z.object({

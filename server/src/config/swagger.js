@@ -1,3 +1,4 @@
+import { adminPaths } from './adminSwagger.js';
 import { API_PREFIX } from './constants.js';
 
 const bearer = [{ bearerAuth: [] }];
@@ -26,9 +27,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.8.0',
+    version: '0.9.0',
     description:
-      'Food ordering and delivery marketplace API. Phase 6: delivery partners (riders) - KYC, offers, live location, OTP delivery and earnings. Cash on delivery only.',
+      'Food ordering and delivery marketplace API. Phase 7 Part A: admin dashboard, orders, moderation, settings and audit logs. Cash on delivery only.',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -408,6 +409,7 @@ export const swaggerDocument = {
     },
   },
   paths: {
+    ...adminPaths,
     '/restaurants': {
       get: {
         tags: ['Discovery'],
@@ -1023,7 +1025,7 @@ export const swaggerDocument = {
         requestBody: {
           content: {
             'application/json': {
-              schema: { type: 'object', properties: { commissionPct: { type: 'number', default: 20 } } },
+              schema: { type: 'object', properties: { commissionPct: { type: 'number', minimum: 0, maximum: 50, description: 'Defaults to the current defaultCommissionPct setting' } } },
             },
           },
         },
