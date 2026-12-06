@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { fetchHome, fetchRestaurants } from '../../api/discovery.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import LocationBar from '../../components/LocationBar.jsx';
+import LocationRequired from '../../components/LocationRequired.jsx';
 import RestaurantCard from '../../components/RestaurantCard.jsx';
 import { RestaurantListSkeleton, ChipsSkeleton } from '../../components/Skeletons.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
@@ -28,15 +29,17 @@ export default function CustomerHome() {
   const [searchText, setSearchText] = useState('');
 
   const homeQuery = useQuery({
-    queryKey: ['home', location.lat, location.lng],
+    queryKey: ['home', location?.lat, location?.lng],
     queryFn: () => fetchHome({ lat: location.lat, lng: location.lng }),
+    enabled: Boolean(location),
   });
 
   const listQuery = useInfiniteQuery({
-    queryKey: ['restaurants', location.lat, location.lng],
+    queryKey: ['restaurants', location?.lat, location?.lng],
     queryFn: ({ pageParam }) =>
       fetchRestaurants({ lat: location.lat, lng: location.lng, page: pageParam, limit: PAGE_SIZE }),
     initialPageParam: 1,
+    enabled: Boolean(location),
     getNextPageParam: (lastPage) =>
       lastPage.meta.page < lastPage.meta.totalPages ? lastPage.meta.page + 1 : undefined,
   });
@@ -47,6 +50,15 @@ export default function CustomerHome() {
     event.preventDefault();
     const q = searchText.trim();
     navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+  }
+
+  if (!location) {
+    return (
+      <div>
+        <LocationBar />
+        <LocationRequired />
+      </div>
+    );
   }
 
   return (

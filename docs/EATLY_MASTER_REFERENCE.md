@@ -65,7 +65,7 @@ Priority: **P0** = must have for first launch (MVP). **P1** = soon after launch.
 | Filters and sort | Veg only, rating 4+, delivery time, cost for two, offers. Sort by relevance, rating, time, cost. | P0 |
 | Restaurant page | Cover, rating, ETA, cuisines, categories, veg/non-veg tag, items with images, variants and add-ons. | P0 |
 | Cart | One restaurant at a time, quantity edit, special instructions, bill breakdown, coupon field. | P0 |
-| Checkout and payment | UPI, cards, netbanking via Razorpay, and Cash on Delivery (configurable). | P0 |
+| Checkout and payment | Cash on Delivery only for now. Online payment (UPI, cards, netbanking) removed until a gateway is added later. | P0 |
 | Order status and tracking | Placed, accepted, preparing, picked up, delivered. Live rider location on map. | P0 / P1 |
 | Order history and reorder | Past orders, invoice, one-tap reorder. | P1 |
 | Ratings and reviews | Rate restaurant and delivery separately after delivery. Photos optional. | P1 |
@@ -143,7 +143,7 @@ These choices are **LOCKED** so different AIs write compatible code. To change a
 | Realtime | Socket.IO (server and client) | Live orders, status updates, rider location |
 | Background jobs | node-cron sweep every 30 s (expire unaccepted orders, expire rider offers). OTP and token expiry via MongoDB TTL indexes | No Redis or queue needed for MVP |
 | Rate limit and security | helmet, cors (CLIENT_URL only), express-rate-limit, express-mongo-sanitize | Basic protection against abuse and NoSQL injection |
-| Payments | Razorpay Checkout (UPI, cards, netbanking, refunds, webhooks) | Standard for India |
+| Payments | Cash on Delivery only (no gateway) | Owner decision: no online payments or refunds for now |
 | OTP / SMS | MSG91 (DLT registered). In dev a fixed OTP is used | Cheaper for India |
 | Maps | Google Maps JavaScript, Places, Geocoding, Directions. Free alternative: Leaflet + OpenStreetMap | Address search, pin, tracking |
 | Push | Firebase Cloud Messaging (web push) | Order updates. P1 feature |
@@ -157,7 +157,7 @@ These choices are **LOCKED** so different AIs write compatible code. To change a
 
 ## System architecture
 
-*Architecture: React web app (customer, rider, restaurant, admin areas) -> Express API (REST + Socket.IO) -> MongoDB Atlas, cron jobs, Cloudinary, third-party services (Razorpay, Maps, MSG91, FCM).*
+*Architecture: React web app (customer, rider, restaurant, admin areas) -> Express API (REST + Socket.IO) -> MongoDB Atlas, cron jobs, Cloudinary, third-party services (Maps, MSG91, FCM).*
 
 **One React app, four areas.** To keep things simple the client is a single React app with route groups: / (customer), /restaurant, /rider, /admin. Login decides which area a user can enter based on role.
 
@@ -206,13 +206,12 @@ server/.env
   MONGODB_URI=<Atlas connection string>
   JWT_SECRET, JWT_REFRESH_SECRET
   DEV_FIXED_OTP=123456            (development only)
-  RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
   MSG91_AUTH_KEY, MSG91_TEMPLATE_ID
   CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
   GOOGLE_MAPS_API_KEY, FCM_PROJECT_ID, FCM_PRIVATE_KEY, FCM_CLIENT_EMAIL
 client/.env
   VITE_API_URL=http://localhost:5000/api/v1
-  VITE_GOOGLE_MAPS_KEY, VITE_RAZORPAY_KEY_ID
+  VITE_GOOGLE_MAPS_KEY
 ```
 
 
@@ -272,8 +271,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
 | carts | user (ref, unique), restaurant (ref), items[ {menuItem, variantId, addons[], quantity, note} ] |
-| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, paymentMethod [online, cod], paymentStatus [pending, paid, failed, refunded, cod_pending, cod_collected], coupon (ref), instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, cancelledBy, cancelReason |
-| payments | order (ref), gateway, gatewayOrderId, gatewayPaymentId, amount, status, refundAmount, refundStatus, processedEventIds[] (for idempotency), rawWebhook |
+| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, cancelledBy, cancelReason |
 | riderprofiles | user (ref, unique), vehicleType, vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], kycDocs[], isOnline, location Point (2dsphere), lastSeenAt, bank/upi |
 | deliveries | order (ref), rider (ref), status, offers[ {rider, offeredAt, expiresAt, response} ], assignedAt, pickedUpAt, deliveredAt, distanceKm, earning |
 | coupons | code (unique), type [percent, flat], value, maxDiscount, minOrder, validFrom, validTo, usageLimit, perUserLimit, restaurant (nullable), isActive |
@@ -298,8 +296,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 
 | Status | Set by | Next | Notes |
 |---|---|---|---|
-| PAYMENT_PENDING | System | PLACED / PAYMENT_FAILED | Online payments only. Becomes PLACED on verified Razorpay webhook. |
-| PLACED | System | ACCEPTED / REJECTED / CANCELLED | Restaurant notified in real time. Auto-reject if no response in 3 min (configurable) and refund. |
+| PLACED | System | ACCEPTED / REJECTED / CANCELLED | Cash on delivery order. Restaurant notified in real time. Auto-reject if no response in 3 min (configurable). |
 | ACCEPTED | Restaurant | PREPARING | Restaurant sets prep time. Rider search starts. |
 | PREPARING | Restaurant | READY | Customer sees status. |
 | READY | Restaurant | RIDER_ASSIGNED / PICKED_UP | Food ready for pickup. |
@@ -307,8 +304,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | PICKED_UP | Rider | DELIVERED | Live tracking starts. Pickup OTP optional. |
 | DELIVERED | Rider | (end) | Delivery OTP verified. Triggers rating prompt, earnings and settlement entries. |
 | CANCELLED | Customer / Admin / System | (end) | Customer can cancel only before ACCEPTED (free). Later cancellation needs admin and may be charged. |
-| REJECTED | Restaurant | (end) | Reason required. Automatic refund if paid. |
-| PAYMENT_FAILED | System | (end) | Cart is kept so the customer can retry. |
+| REJECTED | Restaurant | (end) | Reason required. |
 
 - Every status change writes a row to **order_status_history** and emits a Socket.IO event to the customer, restaurant, rider and admin rooms.
 - Only valid transitions are allowed. Implement as a state machine with unit tests.
@@ -344,7 +340,7 @@ These are **assumed starting values**. All of them must live in the **settings**
 | Rider earning | Rs 20 base + Rs 6 per km + bonuses |
 | Cancellation | Free before restaurant accepts. After that only by admin; may be charged |
 | Payout cycle | Weekly to restaurants and riders (bank/UPI), computed from delivered orders |
-| Cash on Delivery | Enabled by default, admin can disable per zone or globally |
+| Cash on Delivery | The only payment method for now. Customer pays cash to the rider; no gateway and no refunds. |
 
 
 ## Bill formula
@@ -398,8 +394,7 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET / POST / PATCH / DELETE | /cart | C | View, add, update, clear cart |
 | POST | /coupons/validate | C | Validate coupon against cart |
 | POST | /orders/quote | C | Server-calculated bill breakdown |
-| POST | /orders | C | Place order (creates Razorpay order if ONLINE) |
-| POST | /payments/webhook/razorpay | Public (signed) | Payment events (verify signature, idempotent) |
+| POST | /orders | C | Place a cash-on-delivery order (starts at PLACED) |
 | GET | /orders and /orders/:id | C | History and details with timeline |
 | POST | /orders/:id/cancel | C | Cancel (rules in Section 9) |
 | POST | /orders/:id/review | C | Submit ratings |
@@ -451,7 +446,7 @@ Work in this order. Tick items in docs/PROGRESS.md, not here. Each phase ends wi
 | 1. Auth and users | People can log in | OTP request/verify (fixed OTP in dev), JWT + refresh, role middleware, profile, saved addresses, rate limiting, login screens |
 | 2. Restaurant onboarding | Restaurants can register | Registration wizard, document upload to Cloudinary, admin approve/reject (API + minimal admin screen), menu CRUD, hours, open/close |
 | 3. Customer discovery | Customers can browse | Location picker, home feed, nearby search (2dsphere), filters, restaurant page and menu, mobile-first design |
-| 4. Cart, checkout, payments | Customers can order | Cart, server-side quote, coupons, place order, Razorpay online + COD, webhook, refunds |
+| 4. Cart, checkout, payments | Customers can order | Cart, server-side quote, coupons, place cash-on-delivery order |
 | 5. Order flow | Restaurants can fulfil | Restaurant live orders board with sound, accept/reject/prepare/ready, status machine, Socket.IO, timeout sweeps, customer tracking page |
 | 6. Delivery | Riders can deliver | Rider area, KYC and approval, assignment (nearest online rider), live location, delivery OTP, earnings |
 | 7. Admin panel | Team can operate | Dashboard, order control, refunds, settings, coupons, banners, zones, payouts, reports |
@@ -469,7 +464,7 @@ Work in this order. Tick items in docs/PROGRESS.md, not here. Each phase ends wi
 - **Money in integer paise.** Times in UTC. Never use floats for money. GeoJSON order is [longitude, latitude].
 - **Server is the source of truth** for prices, totals, discounts and order status. Never trust client-sent amounts.
 - **Security:** validate every input with Zod, auth and role middleware on every protected route, rate limit OTP and login, hash OTPs, helmet, CORS limited to CLIENT_URL, express-mongo-sanitize, never log secrets, encrypt bank account numbers, KYC documents private.
-- **Payments:** verify Razorpay signatures, make webhooks idempotent (track processedEventIds), keep an audit trail.
+- **Payments:** cash on delivery only for now (no gateway, no refunds). If a gateway is added later, verify its signatures and make webhooks idempotent (track processedEventIds).
 - **Tests** are required for: price calculation, coupon rules, order state transitions, payment webhook, auth and role middleware.
 - **Mongoose changes:** update Section 6 first. Never make destructive changes to existing data without a one-off migration script and the owner's OK.
 - **Git:** small commits with clear messages (feat:, fix:, chore:). Never commit .env or keys. Keep both .env.example files current.
@@ -522,7 +517,7 @@ NEXT STEP:    <the single most important next task>
 
 - Every phase must pass: server starts, client builds (npm run build), lint, tests, and a manual demo of the phase goal.
 - **Seed script** (npm run seed) creates: 1 admin, 3 approved restaurants with menus near the launch city, 2 customers, 2 riders, sample coupons. Any AI can run it to test quickly.
-- **Dev mode:** OTP is always **123456** (DEV_FIXED_OTP) and payments use Razorpay **test** keys. This must be impossible in production (check NODE_ENV).
+- **Dev mode:** OTP is always **123456** (DEV_FIXED_OTP). This must be impossible in production (check NODE_ENV).
 - Tests use **mongodb-memory-server**, so no database install is needed to run them.
 - Keep Swagger docs at /api-docs in sync with the API.
 
@@ -577,7 +572,7 @@ files, how to run, bugs, NEXT STEP).
 | 15 Oct 2026 | No Redis in MVP. Use cron sweeps and MongoDB TTL indexes. | Claude |
 | 15 Oct 2026 | India-first: INR, UPI, GST, FSSAI. | Assumed |
 | 18 Oct 2026 | **Maps for the MVP use free Leaflet + OpenStreetMap** (Nominatim for address search, OSM tile server) instead of Google Maps, in the customer location picker. No API key needed. Google Maps can replace it later (Section 3 already lists Leaflet as the free alternative). | Owner (requested Phase 3 with Leaflet/OSM) |
-|  |  |  |
+| 5 Dec 2026 | **Payments removed for now: cash on delivery only.** No payment gateway, no online payments, no refunds. Order statuses PAYMENT_PENDING and PAYMENT_FAILED deleted (orders start at PLACED). The payments collection, payments module and `razorpay` dependency were removed. Orders store `cashToCollect` (= total) and `cashCollectedAt`. | Owner |
 |  |  |  |
 
 

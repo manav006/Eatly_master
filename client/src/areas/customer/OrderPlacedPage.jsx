@@ -31,20 +31,16 @@ export default function OrderPlacedPage() {
   }
 
   const order = orderQuery.data;
-  const waitingForPayment = order.status === 'PAYMENT_PENDING';
 
   return (
     <div className="px-4 py-8 text-center">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-3xl">
         ✓
       </div>
-      <h1 className="mt-4 text-xl font-extrabold">
-        {waitingForPayment ? 'Payment pending' : 'Order placed!'}
-      </h1>
+      <h1 className="mt-4 text-xl font-extrabold">Order placed!</h1>
       <p className="mt-1 text-sm text-gray-500">
-        {waitingForPayment
-          ? 'Complete the payment to confirm your order.'
-          : 'Your order has been sent to the restaurant.'}
+        Your order has been sent to the restaurant. Pay {formatPaise(order.cashToCollect)} in
+        cash when it arrives.
       </p>
 
       <div className="mx-auto mt-5 max-w-md rounded-xl border border-gray-200 bg-white p-4 text-left">

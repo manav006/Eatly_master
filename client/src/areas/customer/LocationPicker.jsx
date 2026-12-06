@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useLocationStore } from '../../store/locationStore.js';
+import { useLocationStore, DEFAULT_MAP_CENTER } from '../../store/locationStore.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { searchAddresses, reverseGeocode } from '../../api/geocode.js';
-import { createAddress } from '../../api/users.js';
+import { createAddress, listAddresses, updateAddress } from '../../api/users.js';
 import { useDebouncedValue } from '../../lib/hooks.js';
 
 const MAP_TILES = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -26,7 +26,7 @@ export default function LocationPicker() {
   const { setLocation, location: savedLocation } = useLocationStore();
   const accessToken = useAuthStore((state) => state.accessToken);
 
-  const [pin, setPin] = useState(savedLocation || { lat: 22.3072, lng: 73.1812, label: 'Vadodara, Gujarat' });
+  const [pin, setPin] = useState(savedLocation || DEFAULT_MAP_CENTER);
   const [addressText, setAddressText] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -63,8 +63,13 @@ export default function LocationPicker() {
   async function handlePinMove(lat, lng) {
     setPin((current) => ({ ...current, lat, lng }));
     if (markerRef.current) markerRef.current.setLatLng([lat, lng]);
-    const label = await reverseGeocode(lat, lng);
-    setPin((current) => ({ ...current, lat, lng, label: label || `${lat.toFixed(4)}, ${lng.toFixed(4)}` }));
+    const details = await reverseGeocode(lat, lng);
+    setPin((current) => ({
+      ...current,
+      lat,
+      lng,
+      label: details?.label || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+    }));
   }
 
   useEffect(() => {
@@ -128,13 +133,25 @@ export default function LocationPicker() {
     setLocation(pin);
     if (accessToken) {
       try {
-        await createAddress({
-          label: 'Current',
-          line1: pin.label,
-          city: '',
-          pincode: '',
-          location: { type: 'Point', coordinates: [pin.lng, pin.lat] },
-        });
+        const details = await reverseGeocode(pin.lat, pin.lng);
+        const city = details?.city || '';
+        const pincode = details?.pincode || '';
+        // Keep the "Current" saved address in sync with the picked pin so
+        // checkout delivers to the location the customer actually chose.
+        if (city && /^\d{6}$/.test(pincode)) {
+          const addresses = await listAddresses();
+          const existing = addresses.find((address) => address.label === 'Current');
+          const payload = {
+            label: 'Current',
+            line1: (pin.label || details?.label || 'Current location').slice(0, 120),
+            city,
+            pincode,
+            location: { type: 'Point', coordinates: [pin.lng, pin.lat] },
+            isDefault: true,
+          };
+          if (existing) await updateAddress(existing._id, payload);
+          else await createAddress(payload);
+        }
       } catch {
         // Saving the address is best-effort: guests and API hiccups must not block browsing.
       }

@@ -2,15 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { listAddresses } from '../../api/users.js';
-import {
-  fetchQuote,
-  placeOrderApi,
-  validateCouponApi,
-  verifyPaymentApi,
-} from '../../api/cart.js';
+import { fetchQuote, placeOrderApi, validateCouponApi } from '../../api/cart.js';
 import { useCart } from '../../lib/cartHooks.js';
-import { useAuthStore } from '../../store/authStore.js';
-import { openRazorpayCheckout } from '../../lib/razorpay.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import { formatPaise } from '../../lib/format.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
@@ -30,16 +23,13 @@ function BillRow({ label, value, highlight }) {
 export default function CheckoutPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const user = useAuthStore((state) => state.user);
   const cartQuery = useCart();
 
   const [addressId, setAddressId] = useState('');
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('cod');
   const [instructions, setInstructions] = useState('');
   const [error, setError] = useState('');
-  const [paymentError, setPaymentError] = useState('');
 
   const addressesQuery = useQuery({
     queryKey: ['addresses'],
@@ -79,41 +69,11 @@ export default function CheckoutPage() {
 
   const placeMutation = useMutation({
     mutationFn: (payload) => placeOrderApi(payload),
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
       setError('');
-      setPaymentError('');
       queryClient.invalidateQueries({ queryKey: ['cart'] });
-
-      if (result.order.status !== 'PAYMENT_PENDING') {
-        queryClient.setQueryData(['cart'], null);
-        navigate(`/orders/placed/${result.order.id}`, { replace: true });
-        return;
-      }
-
-      try {
-        const checkoutResponse = await openRazorpayCheckout({
-          keyId: result.payment.keyId,
-          orderId: result.payment.orderId,
-          amount: result.payment.amount,
-          name: result.order.restaurant?.name,
-          email: user?.email || '',
-          phone: user?.phone || '',
-        });
-        await verifyPaymentApi(result.order.id, checkoutResponse);
-        queryClient.setQueryData(['cart'], null);
-        navigate(`/orders/placed/${result.order.id}`, { replace: true });
-      } catch (paymentErr) {
-        if (paymentErr?.message === 'PAYMENT_DISMISSED') {
-          setPaymentError(
-            'You closed the payment window, so the order was not placed. You can try again below - your cart is safe.'
-          );
-        } else {
-          setPaymentError(
-            apiErrorMessage(paymentErr) + ' Your cart is safe, you can try again below.'
-          );
-        }
-        queryClient.invalidateQueries({ queryKey: ['cart'] });
-      }
+      queryClient.setQueryData(['cart'], null);
+      navigate(`/orders/placed/${result.order.id}`, { replace: true });
     },
     onError: (err) => setError(apiErrorMessage(err)),
   });
@@ -153,7 +113,6 @@ export default function CheckoutPage() {
     }
     placeMutation.mutate({
       addressId,
-      paymentMethod: quote && !quote.codEnabled ? 'online' : paymentMethod,
       couponCode: appliedCoupon || undefined,
       instructions: instructions.trim() || undefined,
     });
@@ -165,11 +124,6 @@ export default function CheckoutPage() {
 
       {error ? (
         <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
-      ) : null}
-      {paymentError ? (
-        <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {paymentError}
-        </div>
       ) : null}
 
       <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
@@ -267,46 +221,10 @@ export default function CheckoutPage() {
       </section>
 
       <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 className="text-sm font-bold">Payment method</h2>
-        <div className="mt-2 space-y-2">
-          <label
-            className={`flex items-center gap-2 rounded-lg border p-3 text-sm ${
-              paymentMethod === 'cod' ? 'border-eatly bg-eatly/5' : 'border-gray-200'
-            } ${quote && !quote.codEnabled ? 'opacity-50' : ''}`}
-          >
-            <input
-              type="radio"
-              name="payment"
-              checked={paymentMethod === 'cod'}
-              onChange={() => setPaymentMethod('cod')}
-              disabled={Boolean(quote && !quote.codEnabled)}
-              className="accent-eatly"
-            />
-            <span>
-              <span className="font-semibold">Cash on Delivery</span>
-              {quote && !quote.codEnabled ? (
-                <span className="block text-xs text-gray-400">Currently unavailable</span>
-              ) : null}
-            </span>
-          </label>
-          <label
-            className={`flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm ${
-              paymentMethod === 'online' ? 'border-eatly bg-eatly/5' : 'border-gray-200'
-            }`}
-          >
-            <input
-              type="radio"
-              name="payment"
-              checked={paymentMethod === 'online'}
-              onChange={() => setPaymentMethod('online')}
-              className="accent-eatly"
-            />
-            <span>
-              <span className="font-semibold">Pay online (Razorpay)</span>
-              <span className="block text-xs text-gray-400">UPI, card, netbanking</span>
-            </span>
-          </label>
-        </div>
+        <h2 className="text-sm font-bold">Payment</h2>
+        <p className="mt-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">
+          Pay cash on delivery: {quote ? formatPaise(quote.pricing.total) : '…'}
+        </p>
         <input
           type="text"
           value={instructions}

@@ -54,8 +54,3 @@ export async function cancelOrderApi(orderId, reason) {
   const { data } = await api.post(`/orders/${orderId}/cancel`, { reason });
   return data.data;
 }
-
-export async function verifyPaymentApi(orderId, payload) {
-  const { data } = await api.post(`/payments/${orderId}/verify`, payload);
-  return data.data;
-}

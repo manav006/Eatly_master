@@ -12,7 +12,7 @@ import { apiErrorMessage } from '../../lib/apiError.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { ErrorState } from '../../components/States.jsx';
 
-const CANCELLABLE_STATUSES = ['PAYMENT_PENDING', 'PAYMENT_FAILED', 'PLACED'];
+const CANCELLABLE_STATUSES = ['PLACED'];
 
 export default function OrderDetailPage() {
   const { orderId } = useParams();
@@ -118,7 +118,7 @@ export default function OrderDetailPage() {
       </section>
 
       <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
-        <h2 className="text-sm font-bold">Payment</h2>
+        <h2 className="text-sm font-bold">Bill details</h2>
         <div className="mt-2 space-y-1.5 text-sm">
           <div className="flex justify-between text-gray-600">
             <span>Item total</span>
@@ -153,7 +153,10 @@ export default function OrderDetailPage() {
             <span>{formatPaise(order.pricing.total)}</span>
           </div>
           <p className="text-xs text-gray-400">
-            {order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Paid online'} · {statusLabel(order.paymentStatus)}
+            Cash on Delivery ·{' '}
+            {order.cashCollectedAt
+              ? `cash collected on ${formatDateTime(order.cashCollectedAt)}`
+              : `${formatPaise(order.cashToCollect)} to pay when it arrives`}
           </p>
         </div>
       </section>

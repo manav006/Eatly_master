@@ -1,25 +1,30 @@
 import { useEffect, useState } from 'react';
 import { listAddresses, createAddress, updateAddress, deleteAddress } from '../../api/users.js';
+import { useLocationStore } from '../../store/locationStore.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 
-const EMPTY_FORM = {
-  label: 'Home',
-  line1: '',
-  line2: '',
-  landmark: '',
-  city: 'Ahmedabad',
-  pincode: '',
-  lat: '23.0225',
-  lng: '72.5714',
-  isDefault: false,
-};
+function emptyForm(deliveryLocation) {
+  return {
+    label: 'Home',
+    line1: '',
+    line2: '',
+    landmark: '',
+    city: '',
+    pincode: '',
+    lat: deliveryLocation ? String(deliveryLocation.lat) : '',
+    lng: deliveryLocation ? String(deliveryLocation.lng) : '',
+    isDefault: false,
+  };
+}
 
 export default function AddressesPage() {
+  const deliveryLocation = useLocationStore((state) => state.location);
   const [addresses, setAddresses] = useState([]);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(() => emptyForm(deliveryLocation));
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -30,7 +35,7 @@ export default function AddressesPage() {
   }, []);
 
   function resetForm() {
-    setForm(EMPTY_FORM);
+    setForm(emptyForm(deliveryLocation));
     setEditingId(null);
   }
 
@@ -49,9 +54,57 @@ export default function AddressesPage() {
     });
   }
 
+  function useGps() {
+    if (!navigator.geolocation) {
+      setError('Your browser does not support GPS. Enter the coordinates manually.');
+      return;
+    }
+    setGpsBusy(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setGpsBusy(false);
+        setForm((current) => ({
+          ...current,
+          lat: position.coords.latitude.toFixed(6),
+          lng: position.coords.longitude.toFixed(6),
+        }));
+      },
+      () => {
+        setGpsBusy(false);
+        setError('Location permission was denied. Allow it in the browser or enter the coordinates manually.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  function useDeliveryLocation() {
+    if (!deliveryLocation) return;
+    setForm((current) => ({
+      ...current,
+      lat: String(deliveryLocation.lat),
+      lng: String(deliveryLocation.lng),
+    }));
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
+    const lat = Number(form.lat);
+    const lng = Number(form.lng);
+    if (
+      !Number.isFinite(lat) ||
+      lat < -90 ||
+      lat > 90 ||
+      !Number.isFinite(lng) ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      setError(
+        'Enter a valid latitude (-90 to 90) and longitude (-180 to 180). If you are not sure, use the location buttons above.'
+      );
+      return;
+    }
     setSaving(true);
     const payload = {
       label: form.label,
@@ -60,7 +113,7 @@ export default function AddressesPage() {
       landmark: form.landmark,
       city: form.city,
       pincode: form.pincode,
-      location: { type: 'Point', coordinates: [Number(form.lng), Number(form.lat)] },
+      location: { type: 'Point', coordinates: [lng, lat] },
       isDefault: form.isDefault,
     };
     try {
@@ -220,6 +273,31 @@ export default function AddressesPage() {
             required
           />
         </label>
+
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={useGps}
+              disabled={gpsBusy}
+              className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium hover:border-eatly disabled:opacity-60"
+            >
+              {gpsBusy ? 'Finding you...' : '📍 Use my current location'}
+            </button>
+            {deliveryLocation ? (
+              <button
+                type="button"
+                onClick={useDeliveryLocation}
+                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium hover:border-eatly"
+              >
+                Use selected delivery location
+              </button>
+            ) : null}
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            The coordinates decide the delivery distance. Set them to where this address really is.
+          </p>
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">

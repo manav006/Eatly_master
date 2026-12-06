@@ -349,6 +349,104 @@ New env vars: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET
 NEXT STEP:
 - Begin **Phase 5 (Order flow, real time)**: Socket.IO (`realtime/socket.js`), restaurant-side order queue (`/restaurant-portal/orders` accept/preparing/ready + status transitions), customer live tracking (`/orders/:id/track`), and the order-state sweeps job. Do NOT start Phase 6.
 
+## Session 6 - 2026-12-05 - opencode / SubQ Savant 1.4
+
+Done (payment system completely removed; cash on delivery only):
+- **Server - payments deleted**: removed the whole `server/src/modules/payments/` folder (model, schema, service, controller, routes, providers) and `server/tests/payments.test.js`. Removed `razorpay` from `server/package.json` (`npm uninstall razorpay`).
+- `config/constants.js` - removed `PAYMENT_PENDING` and `PAYMENT_FAILED` from `ORDER_STATUS`; removed `PAYMENT_METHOD` and `PAYMENT_STATUS`.
+- `modules/orders/stateMachine.js` - removed payment transitions; added `applyStatus(order, to, { by, note, at })` which asserts the transition, updates status, appends the timeline entry and sets `cashCollectedAt` when the order becomes `DELIVERED`.
+- `modules/orders/model.js` - removed `paymentMethod` and `paymentStatus`; added `cashToCollect` (integer paise, required) and `cashCollectedAt` (date, default null). Coupon fields kept (they are discounts, not payments).
+- `modules/orders/service.js` - `POST /orders` accepts no payment method, creates the order directly in `PLACED`, sets `cashToCollect = pricing.total`, clears the cart and returns `{ order }`. Cancellation is allowed only while `PLACED` (no refund code). Quote/bill/coupons/fees/GST unchanged. `codEnabled` removed from quote and settings keys.
+- `modules/settings/service.js` - removed the `codEnabled` default.
+- `app.js` / `server.js` - removed payment routes and the payment provider startup guard.
+- `config/env.js` + `server/.env.example` - removed `PAYMENT_PROVIDER` (no `RAZORPAY_*` variables existed in the code).
+- `seed/seed.js` - added `--reset` (drops the dev database before seeding); new script `npm run seed:reset`. Settings log line updated.
+- **Tests** - `orders.test.js` updated (no payment method, starts PLACED, `cashToCollect === pricing.total`, cancel only before acceptance, delivered sets `cashCollectedAt`); `coupons.test.js` order fixture updated; `setupEnv.js` payment env removed. **Full suite: 79 tests passing (8 suites).**
+- **Swagger** `config/swagger.js` bumped to **v0.6.0**: Payments tag and `/payments/verify` removed; order status enum and schema updated with `cashToCollect`/`cashCollectedAt`; place-order and cancel docs rewritten.
+- **Client**:
+  - `CheckoutPage.jsx` - payment method choice and the test-payment sheet removed. It now shows "Pay cash on delivery: Rs X"; placing the order goes straight to the order-placed page.
+  - `api/cart.js` - removed `verifyPaymentApi`.
+  - `OrderPlacedPage.jsx` - no payment-pending state; shows the cash amount to pay on delivery.
+  - `OrderDetailPage.jsx` - cancel only while `PLACED`; payment line replaced with cash-on-delivery info (or when cash was collected).
+  - `lib/format.js` - removed payment status chips.
+  - `npm run build` succeeds.
+
+In progress:
+- Nothing half-done.
+
+Deviations:
+- **The log was wrong about the payment code**: Session 5 says "Razorpay wrapper", but the code was actually a **mock provider** (`PAYMENT_PROVIDER=mock`, `modules/payments/providers/mock.provider.js`), and the client had no `lib/razorpay.js` (the test-payment sheet lived inside `CheckoutPage.jsx`). The `razorpay` package was installed but unused by this code. Everything payment-related is now deleted.
+- `applyStatus` is a small helper added to the state machine so the future delivery flow automatically records `cashCollectedAt` on `DELIVERED`. No delivery routes exist yet (Phase 6).
+- The Master Reference was updated (schema, lifecycle, API table, env vars, decisions log) to reflect COD-only payments.
+
+Bugs / TODO:
+- Old orders in an existing dev database still have the removed payment fields and possibly `PAYMENT_PENDING` statuses. Run `npm run seed:reset` in `server/` once to drop and rebuild the dev database.
+- First `npm test` of a run can still fail with mongodb-memory-server "Instance failed to start within 10000ms"; re-run and it passes. Known since Session 2.
+
+How to run:
+```
+# Terminal 1
+cd server
+npm install
+npm run seed:reset      # ONE COMMAND to reset dev data (drops the database, reseeds everything)
+npm run dev             # http://localhost:5000  (docs: /api-docs)
+
+# Terminal 2
+cd client
+npm install
+npm run dev             # http://localhost:5173
+
+# Tests (server folder)
+npm test
+```
+No new env vars. If you have `RAZORPAY_*` or `PAYMENT_PROVIDER` lines in your local `server/.env`, you can delete them (they are no longer read).
+
+NEXT STEP:
+- Begin **Phase 5 (Order flow, real time)**: Socket.IO (`realtime/socket.js`), restaurant-side order queue (`/restaurant-portal/orders` accept/preparing/ready + status transitions), customer live tracking (`/orders/:id/track`), and the order-state sweeps job. Do NOT start Phase 6.
+
+## Session 7 - 2026-12-06 - opencode / SubQ Savant 1.4
+
+Done (two reported bugs fixed; server code unchanged):
+- **Nearby restaurants only after a location is picked**:
+  - `client/src/store/locationStore.js` - removed the silent Vadodara fallback: `useCurrentLocation()` now returns the picked location or `null`. `DEFAULT_LOCATION` renamed to `DEFAULT_MAP_CENTER` and used only as the initial map view in the location picker.
+  - `client/src/components/LocationRequired.jsx` (new) - friendly "Set your delivery location" prompt with a link to `/location`.
+  - `client/src/areas/customer/CustomerHome.jsx`, `RestaurantsPage.jsx`, `SearchPage.jsx` - home/search/restaurant-list API calls are disabled until a location exists and the prompt is shown instead of results.
+  - `client/src/components/LocationBar.jsx` - shows "Choose your location" and a Select button when nothing is picked.
+  - `client/src/areas/customer/RestaurantPage.jsx` - detail request only sends lat/lng when a location exists (distance hidden otherwise).
+- **The "always 101.5 km away" checkout glitch**:
+  - Root cause: `client/src/areas/customer/AddressesPage.jsx` hardcoded **Ahmedabad** coordinates (`23.0225, 72.5714`) as the default for new addresses. Ahmedabad is ~101 km from the seeded Vadodara restaurants, so every quote was OUT_OF_RADIUS at ~101.5 km.
+  - `AddressesPage.jsx` - the form now starts from the selected delivery location (or blank fields), city no longer defaults to Ahmedabad, lat/lng are validated (-90..90 / -180..180), and new buttons fill the pin with GPS or the selected delivery location.
+  - `client/src/api/geocode.js` - `reverseGeocode` now also returns `city` and `pincode` from Nominatim's address details.
+  - `client/src/areas/customer/LocationPicker.jsx` - the "Current" saved address was never actually saved (it sent an empty city/pincode, rejected by the server). It now upserts a valid "Current" address (as default) so checkout delivers to the location the customer picked.
+
+In progress:
+- Nothing half-done. `npm run build` (client) succeeds. No server file changed, so the server test suite was not re-run.
+
+Deviations:
+- None from the Master Reference. No API, schema or stack change.
+
+Bugs / TODO:
+- Addresses saved **before** this fix still contain the old Ahmedabad coordinates. Fix them once: Profile -> Saved addresses -> Edit -> tap "Use selected delivery location" (or "Use my current location") -> Update address.
+- Picking a location now makes the "Current" address the default when logged in. This is intentional: the delivery location the customer picks is the one checkout should use.
+
+How to run:
+```
+# Terminal 1 (API)
+cd server
+npm run dev
+
+# Terminal 2 (web)
+cd client
+npm run dev            # http://localhost:5173
+
+# Build check (client folder)
+npm run build
+```
+No new env vars. No migrations.
+
+NEXT STEP:
+- Begin **Phase 5 (Order flow, real time)**: Socket.IO (`realtime/socket.js`), restaurant-side order queue (`/restaurant-portal/orders` accept/preparing/ready + status transitions), customer live tracking (`/orders/:id/track`), and the order-state sweeps job. Do NOT start Phase 6.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -359,3 +457,5 @@ NEXT STEP:
 | 3 | 18 Oct 2026 | opencode / big-pickle | Phase 2 done: restaurants + menu models/indexes, Cloudinary uploads module, restaurant portal (register/documents/me/hours + menu CRUD), admin restaurant moderation, Swagger, Vadodara seed, 14 new tests (29 total), client restaurant wizard/status/menu/hours + admin review screens. | Phase 3: Customer discovery |
 | 4 | 18 Oct 2026 | opencode / big-pickle | Phase 3 done: settings module + getSetting, public discovery API ($geoNear list with filters/sort/pagination, detail, menu, search with all/restaurants/dishes type filter, home feed) with Swagger + 16 new tests (47 total), seed with ratings/closed/veg-only + printed map centre, client location picker (GPS + Nominatim + Leaflet pin), home, list with filters, search with Both/Restaurants/Dishes tabs, restaurant page with customise sheet, bottom nav, PWA (vite-plugin-pwa). | Phase 4: Cart, checkout, payments |
 | 5 | 18 Oct 2026 | opencode / big-pickle | Phase 4 done: cart module, coupon rules, server-side quote (delivery/packaging/platform/GST maths), orders with state machine + cancel/refund, Razorpay wrapper (idempotent raw-body HMAC webhook + checkout verify), seeded coupons, Swagger v0.5.0, 43 new tests (90 total); client cart/checkout/orders pages, customise-sheet add flow with mismatch confirm, cart badge, Razorpay checkout. | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |
+| 6 | 5 Dec 2026 | opencode / SubQ Savant 1.4 | Payment system removed completely: payments module + tests + razorpay dependency deleted, PAYMENT_PENDING/PAYMENT_FAILED statuses and payment fields gone, orders start at PLACED with cashToCollect/cashCollectedAt, cancel only before acceptance (no refunds), codEnabled removed, seed:reset script, Swagger v0.6.0, 79 tests passing; client checkout is COD-only with no payment choice or test-payment sheet. | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |
+| 7 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed location gating (home/list/search only load after a location is picked) and the ~101.5 km checkout distance (address form no longer defaults to Ahmedabad coordinates; GPS / delivery-location buttons; "Current" address is now saved correctly with city + pincode). | Phase 5: Order flow (Socket.IO, restaurant queue, live tracking) |

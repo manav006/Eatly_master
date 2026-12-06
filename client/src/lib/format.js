@@ -14,8 +14,6 @@ export function rupeesToPaise(rupees) {
 }
 
 const STATUS_CHIPS = {
-  PAYMENT_PENDING: 'bg-amber-100 text-amber-700',
-  PAYMENT_FAILED: 'bg-red-100 text-red-700',
   PLACED: 'bg-blue-100 text-blue-700',
   ACCEPTED: 'bg-indigo-100 text-indigo-700',
   PREPARING: 'bg-purple-100 text-purple-700',

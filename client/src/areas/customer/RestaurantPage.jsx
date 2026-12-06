@@ -242,9 +242,9 @@ export default function RestaurantPage() {
   const sectionRefs = useRef({});
 
   const detailQuery = useQuery({
-    queryKey: ['restaurant', restaurantId, location.lat, location.lng],
+    queryKey: ['restaurant', restaurantId, location?.lat, location?.lng],
     queryFn: () =>
-      fetchRestaurant(restaurantId, { lat: location.lat, lng: location.lng }),
+      fetchRestaurant(restaurantId, location ? { lat: location.lat, lng: location.lng } : undefined),
     retry: false,
   });
 

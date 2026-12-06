@@ -26,9 +26,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.5.0',
+    version: '0.6.0',
     description:
-      'Food ordering and delivery marketplace API. Phase 4: cart, coupons, quote, orders and Razorpay payments (customer role).',
+      'Food ordering and delivery marketplace API. Phase 4: cart, coupons, quote and cash-on-delivery orders (customer role).',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -42,7 +42,6 @@ export const swaggerDocument = {
     { name: 'Cart', description: 'Customer cart (Phase 4) - one cart per customer' },
     { name: 'Coupons', description: 'Validate a coupon against the current cart' },
     { name: 'Orders', description: 'Quote, place, list, view and cancel orders (customer role)' },
-    { name: 'Payments', description: 'Razorpay: webhook, checkout verify' },
   ],
   components: {
     securitySchemes: {
@@ -349,7 +348,6 @@ export const swaggerDocument = {
           etaMinutes: { type: 'integer' },
           minOrder: { type: 'integer' },
           isMinOrderMet: { type: 'boolean' },
-          codEnabled: { type: 'boolean' },
         },
       },
       Order: {
@@ -361,13 +359,13 @@ export const swaggerDocument = {
           status: {
             type: 'string',
             enum: [
-              'PAYMENT_PENDING', 'PAYMENT_FAILED', 'PLACED', 'ACCEPTED', 'REJECTED',
+              'PLACED', 'ACCEPTED', 'REJECTED',
               'PREPARING', 'READY', 'RIDER_ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELLED',
             ],
           },
-          paymentMethod: { type: 'string', enum: ['cod', 'online'] },
-          paymentStatus: { type: 'string', enum: ['pending', 'cod_pending', 'paid', 'failed'] },
           total: { type: 'integer', description: 'Paise' },
+          cashToCollect: { type: 'integer', description: 'Cash the rider collects on delivery (paise)' },
+          cashCollectedAt: { type: 'string', format: 'date-time', nullable: true },
           itemCount: { type: 'integer' },
           placedAt: { type: 'string', format: 'date-time' },
           items: { type: 'array', items: { type: 'object' }, description: 'Detail view only' },
@@ -1169,7 +1167,7 @@ export const swaggerDocument = {
           },
         },
         responses: {
-          200: { description: 'Quote with pricing, distanceKm, etaMinutes, isMinOrderMet, codEnabled' },
+          200: { description: 'Quote with pricing, distanceKm, etaMinutes, isMinOrderMet' },
           400: { description: 'CART_EMPTY / CART_ITEM_UNAVAILABLE / OUT_OF_RADIUS / RESTAURANT_UNAVAILABLE' },
           404: { description: 'ADDRESS_NOT_FOUND' },
         },
@@ -1178,9 +1176,9 @@ export const swaggerDocument = {
     '/orders': {
       post: {
         tags: ['Orders'],
-        summary: 'Place an order (COD, or online which creates a Razorpay order first)',
+        summary: 'Place a cash-on-delivery order',
         description:
-          'COD goes straight to PLACED and clears the cart. Online goes to PAYMENT_PENDING and keeps the cart until payment is verified - POST /payments/{orderId}/verify or the Razorpay webhook finishes it.',
+          'Creates the order directly in PLACED with cashToCollect equal to the server-calculated total, then clears the cart.',
         security: bearer,
         requestBody: {
           required: true,
@@ -1188,10 +1186,9 @@ export const swaggerDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['addressId', 'paymentMethod'],
+                required: ['addressId'],
                 properties: {
                   addressId: { type: 'string' },
-                  paymentMethod: { type: 'string', enum: ['cod', 'online'] },
                   couponCode: { type: 'string' },
                   instructions: { type: 'string', maxLength: 200 },
                 },
@@ -1200,8 +1197,8 @@ export const swaggerDocument = {
           },
         },
         responses: {
-          201: { description: '{ order: Order, payment: { keyId, orderId, amount } | null }' },
-          400: { description: 'MIN_ORDER_NOT_MET / COD_DISABLED / CART_ITEM_UNAVAILABLE / OUT_OF_RADIUS' },
+          201: { description: '{ order: Order }' },
+          400: { description: 'MIN_ORDER_NOT_MET / CART_ITEM_UNAVAILABLE / OUT_OF_RADIUS' },
         },
       },
       get: {
@@ -1228,8 +1225,7 @@ export const swaggerDocument = {
     '/orders/{orderId}/cancel': {
       post: {
         tags: ['Orders'],
-        summary: 'Cancel my order (allowed while PAYMENT_PENDING, PAYMENT_FAILED or PLACED)',
-        description: 'If it was already paid, a full refund is started (processed in tests, manual when Razorpay is unconfigured).',
+        summary: 'Cancel my order (allowed only while PLACED, before the restaurant accepts)',
         security: bearer,
         parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: {
@@ -1240,53 +1236,6 @@ export const swaggerDocument = {
           },
         },
         responses: { 200: { description: 'Cancelled order' }, 400: { description: 'CANCEL_NOT_ALLOWED' }, 404: { description: 'Not found' } },
-      },
-    },
-    '/payments/{orderId}/verify': {
-      post: {
-        tags: ['Payments'],
-        summary: 'Verify a Razorpay checkout response and capture the payment (dev/local flow)',
-        description:
-          'Checks HMAC-SHA256(razorpay_order_id + "|" + razorpay_payment_id) against RAZORPAY_KEY_SECRET, then marks the order PLACED and clears the cart. Idempotent. Production flows are confirmed by the webhook instead.',
-        security: bearer,
-        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: {
-                type: 'object',
-                required: ['razorpay_order_id', 'razorpay_payment_id', 'razorpay_signature'],
-                properties: {
-                  razorpay_order_id: { type: 'string', example: 'order_test_abc123' },
-                  razorpay_payment_id: { type: 'string', example: 'pay_test_abc123' },
-                  razorpay_signature: { type: 'string' },
-                },
-              },
-            },
-          },
-        },
-        responses: {
-          200: { description: '{ id, orderNo, status }' },
-          400: { description: 'Signature mismatch or already handled' },
-          404: { description: 'Order not found' },
-        },
-      },
-    },
-    '/payments/webhook/razorpay': {
-      post: {
-        tags: ['Payments'],
-        summary: 'Razorpay webhook (payment.captured / payment.failed) - public, signature verified',
-        description:
-          'Signature is HMAC-SHA256 of the RAW body with RAZORPAY_WEBHOOK_SECRET. Events are de-duplicated by x-razorpay-event-id, so replays are safe.',
-        requestBody: {
-          required: true,
-          content: { 'application/json': { schema: { type: 'object' } } },
-        },
-        responses: {
-          200: { description: '{ handled, duplicate? }' },
-          400: { description: 'RAW_BODY_MISSING / bad signature' },
-        },
       },
     },
   },

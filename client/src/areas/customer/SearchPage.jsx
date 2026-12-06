@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchSearch } from '../../api/discovery.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import { useDebouncedValue } from '../../lib/hooks.js';
+import LocationBar from '../../components/LocationBar.jsx';
+import LocationRequired from '../../components/LocationRequired.jsx';
 import VegSymbol from '../../components/VegSymbol.jsx';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
@@ -34,14 +36,23 @@ export default function SearchPage() {
   }, [q, type]);
 
   const query = useQuery({
-    queryKey: ['search', q, type, location.lat, location.lng],
+    queryKey: ['search', q, type, location?.lat, location?.lng],
     queryFn: () => fetchSearch({ q, type, lat: location.lat, lng: location.lng, limit: 10 }),
-    enabled: q.length >= 2,
+    enabled: Boolean(location) && q.length >= 2,
   });
 
   const restaurants = query.data?.restaurants ?? [];
   const dishes = query.data?.dishes ?? [];
   const hasResults = restaurants.length > 0 || dishes.length > 0;
+
+  if (!location) {
+    return (
+      <div>
+        <LocationBar />
+        <LocationRequired message="Pick your delivery location to search restaurants and dishes near you." />
+      </div>
+    );
+  }
 
   return (
     <div>

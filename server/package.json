@@ -12,6 +12,7 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed/seed.js",
+    "seed:reset": "node src/seed/seed.js --reset",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand"
   },
   "dependencies": {
@@ -23,9 +24,8 @@
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.5",
+    "mongoose": "^8.24.12",
     "multer": "^2.4.0",
-    "razorpay": "^2.9.8",
     "swagger-ui-express": "^5.0.1",
     "zod": "^3.24.1"
   },

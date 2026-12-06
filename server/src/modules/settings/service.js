@@ -9,7 +9,6 @@ export const DEFAULT_SETTINGS = {
   deliveryFeePerExtraKm: 800,
   freeDeliveryAbove: 0,
   platformFee: 500,
-  codEnabled: true,
 };
 
 export async function ensureDefaultSettings() {

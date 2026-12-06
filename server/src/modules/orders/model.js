@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ORDER_STATUS, PAYMENT_METHOD, PAYMENT_STATUS } from '../../config/constants.js';
+import { ORDER_STATUS } from '../../config/constants.js';
 
 const geoPointSchema = new mongoose.Schema(
   {
@@ -80,8 +80,8 @@ const orderSchema = new mongoose.Schema(
     addressSnapshot: { type: addressSnapshotSchema, required: true },
     items: { type: [orderItemSchema], required: true },
     pricing: { type: pricingSchema, required: true },
-    paymentMethod: { type: String, enum: Object.values(PAYMENT_METHOD), required: true },
-    paymentStatus: { type: String, enum: Object.values(PAYMENT_STATUS), required: true },
+    cashToCollect: { type: Number, required: true, min: 0 },
+    cashCollectedAt: { type: Date, default: null },
     coupon: { type: mongoose.Schema.Types.ObjectId, ref: 'Coupon', default: null },
     couponCode: { type: String, default: null },
     instructions: { type: String, maxlength: 300, default: '' },

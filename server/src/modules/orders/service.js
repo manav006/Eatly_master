@@ -3,17 +3,13 @@ import { Cart } from '../cart/model.js';
 import { Restaurant } from '../restaurants/model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { haversineKm, round1 } from '../../utils/geo.js';
-import { ORDER_STATUS, PAYMENT_METHOD, PAYMENT_STATUS } from '../../config/constants.js';
+import { ORDER_STATUS } from '../../config/constants.js';
 import { getSetting } from '../settings/service.js';
 import { isOpenRightNow } from '../restaurants/discovery.service.js';
 import { resolveCartItems, requireUsableCart, computeBill } from './pricing.js';
 import { validateCouponForCart, serializeCoupon } from '../coupons/service.js';
-import { assertTransition } from './stateMachine.js';
+import { applyStatus } from './stateMachine.js';
 import { Order } from './model.js';
-import {
-  initiateGatewayPayment,
-  refundOrderPayment,
-} from '../payments/service.js';
 
 const SETTING_KEYS = [
   'serviceRadiusKm',
@@ -23,7 +19,6 @@ const SETTING_KEYS = [
   'deliveryFeePerExtraKm',
   'freeDeliveryAbove',
   'platformFee',
-  'codEnabled',
 ];
 
 async function loadPricingSettings() {
@@ -139,7 +134,6 @@ export async function quoteOrder(user, payload) {
     etaMinutes: context.etaMinutes,
     minOrder: context.minOrder,
     isMinOrderMet: context.isMinOrderMet,
-    codEnabled: Boolean(context.settings.codEnabled),
   };
 }
 
@@ -163,20 +157,13 @@ export async function createOrder(user, payload) {
     );
   }
 
-  const isCod = payload.paymentMethod === PAYMENT_METHOD.COD;
-  if (isCod && !context.settings.codEnabled) {
-    throw new ApiError(400, 'COD_DISABLED', 'Cash on Delivery is currently disabled.');
-  }
-
-  const status = isCod ? ORDER_STATUS.PLACED : ORDER_STATUS.PAYMENT_PENDING;
-  const paymentStatus = isCod ? PAYMENT_STATUS.COD_PENDING : PAYMENT_STATUS.PENDING;
   const placedAt = new Date();
 
   const order = await Order.create({
     orderNo: generateOrderNo(),
     customer: user._id,
     restaurant: context.restaurant._id,
-    status,
+    status: ORDER_STATUS.PLACED,
     addressSnapshot: {
       label: context.address.label || '',
       line1: context.address.line1,
@@ -199,29 +186,25 @@ export async function createOrder(user, payload) {
       lineTotal: line.lineTotal,
     })),
     pricing: context.pricing,
-    paymentMethod: payload.paymentMethod,
-    paymentStatus,
+    cashToCollect: context.pricing.total,
     coupon: context.coupon ? context.coupon._id : null,
     couponCode: context.coupon ? context.coupon.code : null,
     instructions: payload.instructions || '',
     placedAt,
     timeline: [
-      isCod
-        ? { status: ORDER_STATUS.PLACED, by: 'customer', note: 'Order placed (Cash on Delivery)', at: placedAt }
-        : { status: ORDER_STATUS.PAYMENT_PENDING, by: 'customer', note: 'Waiting for payment', at: placedAt },
+      {
+        status: ORDER_STATUS.PLACED,
+        by: 'customer',
+        note: 'Order placed (Cash on Delivery)',
+        at: placedAt,
+      },
     ],
   });
 
-  let payment = null;
-  if (!isCod) {
-    payment = await initiateGatewayPayment(order);
-  } else {
-    await Cart.deleteOne({ user: user._id });
-  }
+  await Cart.deleteOne({ user: user._id });
 
   return {
     order: serializeOrder(order, { detail: true }),
-    payment,
   };
 }
 
@@ -265,33 +248,18 @@ export async function cancelOrder(user, orderId, payload) {
   );
   if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
 
-  const cancellable = [
-    ORDER_STATUS.PAYMENT_PENDING,
-    ORDER_STATUS.PAYMENT_FAILED,
-    ORDER_STATUS.PLACED,
-  ];
-  if (!cancellable.includes(order.status)) {
+  if (order.status !== ORDER_STATUS.PLACED) {
     throw new ApiError(
       400,
       'CANCEL_NOT_ALLOWED',
       'Orders can only be cancelled before the restaurant accepts them.'
     );
   }
-  assertTransition(order.status, ORDER_STATUS.CANCELLED);
 
-  if (order.paymentStatus === PAYMENT_STATUS.PAID) {
-    await refundOrderPayment(order, { reason: payload.reason || 'Cancelled by customer' });
-  }
-
-  order.status = ORDER_STATUS.CANCELLED;
+  const reason = payload.reason || 'Cancelled by customer';
+  applyStatus(order, ORDER_STATUS.CANCELLED, { by: 'customer', note: reason });
   order.cancelledBy = 'customer';
-  order.cancelReason = payload.reason || 'Cancelled by customer';
-  order.timeline.push({
-    status: ORDER_STATUS.CANCELLED,
-    by: 'customer',
-    note: order.cancelReason,
-    at: new Date(),
-  });
+  order.cancelReason = reason;
   await order.save();
 
   return serializeOrder(order, { detail: true });
@@ -314,9 +282,8 @@ export function serializeOrder(order, { detail = false } = {}) {
     orderNo: plain.orderNo,
     restaurant,
     status: plain.status,
-    paymentMethod: plain.paymentMethod,
-    paymentStatus: plain.paymentStatus,
     total: plain.pricing.total,
+    cashToCollect: plain.cashToCollect,
     itemCount: (plain.items || []).reduce((sum, item) => sum + item.quantity, 0),
     placedAt: plain.placedAt || plain.createdAt,
   };
@@ -334,6 +301,7 @@ export function serializeOrder(order, { detail = false } = {}) {
       lineTotal: item.lineTotal,
     })),
     pricing: plain.pricing,
+    cashCollectedAt: plain.cashCollectedAt || null,
     address: plain.addressSnapshot,
     couponCode: plain.couponCode || null,
     instructions: plain.instructions || '',

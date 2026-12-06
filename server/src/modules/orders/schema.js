@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ORDER_STATUS, PAYMENT_METHOD } from '../../config/constants.js';
+import { ORDER_STATUS } from '../../config/constants.js';
 
 export const idSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, 'must be a valid id');
 
@@ -14,7 +14,6 @@ export const quoteSchema = z.object({
 
 export const createOrderSchema = z.object({
   addressId: idSchema,
-  paymentMethod: z.enum(Object.values(PAYMENT_METHOD)),
   couponCode: z.string().trim().max(40).nullish(),
   instructions: z.string().trim().max(300).default(''),
 });

@@ -328,8 +328,13 @@ async function run() {
 
   await connectDatabase();
 
+  if (process.argv.includes('--reset')) {
+    await mongoose.connection.dropDatabase();
+    console.log('[seed] --reset: dropped the whole database (development data only).');
+  }
+
   await ensureDefaultSettings();
-  console.log('[seed] Settings: serviceRadiusKm=8, minOrder=9900 paise, delivery base Rs 25 (3 km) + Rs 8/km, platform fee Rs 5, codEnabled=true');
+  console.log('[seed] Settings: serviceRadiusKm=8, minOrder=9900 paise, delivery base Rs 25 (3 km) + Rs 8/km, platform fee Rs 5');
 
   for (const data of DEMO_USERS) {
     const user = await User.findOneAndUpdate(

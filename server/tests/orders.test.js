@@ -2,9 +2,8 @@ import request from 'supertest';
 import app from '../src/app.js';
 import { startTestDb, stopTestDb, clearTestDb } from './db.js';
 import { Cart } from '../src/modules/cart/model.js';
-import { Setting } from '../src/modules/settings/model.js';
 import { Coupon } from '../src/modules/coupons/model.js';
-import { canTransition, assertTransition } from '../src/modules/orders/stateMachine.js';
+import { canTransition, assertTransition, applyStatus } from '../src/modules/orders/stateMachine.js';
 import { ApiError } from '../src/utils/ApiError.js';
 import { ORDER_STATUS } from '../src/config/constants.js';
 import { round1 } from '../src/utils/geo.js';
@@ -47,10 +46,9 @@ function expectedDeliveryFee(distanceKm) {
 
 describe('order state machine', () => {
   test('allows the happy path and key branches', () => {
-    expect(canTransition(ORDER_STATUS.PAYMENT_PENDING, ORDER_STATUS.PLACED)).toBe(true);
-    expect(canTransition(ORDER_STATUS.PAYMENT_PENDING, ORDER_STATUS.PAYMENT_FAILED)).toBe(true);
     expect(canTransition(ORDER_STATUS.PLACED, ORDER_STATUS.ACCEPTED)).toBe(true);
     expect(canTransition(ORDER_STATUS.PLACED, ORDER_STATUS.REJECTED)).toBe(true);
+    expect(canTransition(ORDER_STATUS.PLACED, ORDER_STATUS.CANCELLED)).toBe(true);
     expect(canTransition(ORDER_STATUS.ACCEPTED, ORDER_STATUS.PREPARING)).toBe(true);
     expect(canTransition(ORDER_STATUS.PREPARING, ORDER_STATUS.READY)).toBe(true);
     expect(canTransition(ORDER_STATUS.READY, ORDER_STATUS.RIDER_ASSIGNED)).toBe(true);
@@ -65,6 +63,14 @@ describe('order state machine', () => {
     expect(canTransition(ORDER_STATUS.CANCELLED, ORDER_STATUS.ACCEPTED)).toBe(false);
     expect(canTransition(ORDER_STATUS.REJECTED, ORDER_STATUS.PLACED)).toBe(false);
     expect(() => assertTransition(ORDER_STATUS.DELIVERED, ORDER_STATUS.PREPARING)).toThrow(ApiError);
+  });
+
+  test('delivery marks the cash as collected', () => {
+    const order = { status: ORDER_STATUS.PICKED_UP, timeline: [], cashCollectedAt: null };
+    applyStatus(order, ORDER_STATUS.DELIVERED, { by: 'rider' });
+    expect(order.status).toBe(ORDER_STATUS.DELIVERED);
+    expect(order.cashCollectedAt).toBeInstanceOf(Date);
+    expect(order.timeline).toHaveLength(1);
   });
 });
 
@@ -192,24 +198,23 @@ describe('POST /orders/quote', () => {
 });
 
 describe('POST /orders', () => {
-  test('COD order becomes PLACED, snapshots the bill and clears the cart', async () => {
+  test('order becomes PLACED with cashToCollect equal to the total and clears the cart', async () => {
     const { token, addressId, restaurant, user } = await setup({ price: 25000, quantity: 2 });
 
     const res = await request(app)
       .post(`${API}/orders`)
       .set(auth(token))
-      .send({ addressId, paymentMethod: 'cod', instructions: 'Less spicy' });
+      .send({ addressId, instructions: 'Less spicy' });
 
     expect(res.status).toBe(201);
     const order = res.body.data.order;
     expect(order.status).toBe('PLACED');
-    expect(order.paymentStatus).toBe('cod_pending');
+    expect(order.cashToCollect).toBe(order.pricing.total);
+    expect(order.cashToCollect).toBeGreaterThan(0);
     expect(order.orderNo).toMatch(/^EATLY-\d{8}-[0-9A-F]{8}$/);
     expect(order.items[0].quantity).toBe(2);
     expect(order.items[0].lineTotal).toBe(50000);
-    expect(order.pricing.total).toBeGreaterThan(0);
     expect(order.instructions).toBe('Less spicy');
-    expect(res.body.data.payment).toBeNull();
 
     expect(await Cart.findOne({ user: user._id })).toBeNull();
 
@@ -227,40 +232,9 @@ describe('POST /orders', () => {
     const res = await request(app)
       .post(`${API}/orders`)
       .set(auth(token))
-      .send({ addressId, paymentMethod: 'cod' });
+      .send({ addressId });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('MIN_ORDER_NOT_MET');
-  });
-
-  test('COD can be disabled from settings', async () => {
-    const { token, addressId } = await setup({ price: 15000 });
-    await Setting.create({ key: 'codEnabled', value: false });
-
-    const res = await request(app)
-      .post(`${API}/orders`)
-      .set(auth(token))
-      .send({ addressId, paymentMethod: 'cod' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('COD_DISABLED');
-  });
-
-  test('online order waits at PAYMENT_PENDING, keeps the cart and returns gateway details', async () => {
-    const { token, addressId, user } = await setup({ price: 15000 });
-
-    const res = await request(app)
-      .post(`${API}/orders`)
-      .set(auth(token))
-      .send({ addressId, paymentMethod: 'online' });
-
-    expect(res.status).toBe(201);
-    expect(res.body.data.order.status).toBe('PAYMENT_PENDING');
-    expect(res.body.data.order.paymentStatus).toBe('pending');
-    expect(res.body.data.payment.provider).toBe('razorpay');
-    expect(res.body.data.payment.orderId).toMatch(/^order_test_/);
-    expect(res.body.data.payment.amount).toBe(res.body.data.order.pricing.total);
-    expect(res.body.data.payment.keyId).toBe('rzp_test_dummykey');
-
-    expect(await Cart.findOne({ user: user._id })).not.toBeNull();
   });
 });
 
@@ -272,11 +246,11 @@ describe('GET /orders', () => {
     await request(app)
       .post(`${API}/orders`)
       .set(auth(first.token))
-      .send({ addressId: first.addressId, paymentMethod: 'cod' });
+      .send({ addressId: first.addressId });
     await request(app)
       .post(`${API}/orders`)
       .set(auth(second.token))
-      .send({ addressId: second.addressId, paymentMethod: 'cod' });
+      .send({ addressId: second.addressId });
 
     const mine = await request(app).get(`${API}/orders`).set(auth(first.token));
     expect(mine.status).toBe(200);
@@ -297,7 +271,7 @@ describe('POST /orders/:id/cancel', () => {
     const placed = await request(app)
       .post(`${API}/orders`)
       .set(auth(setupResult.token))
-      .send({ addressId: setupResult.addressId, paymentMethod: 'cod' });
+      .send({ addressId: setupResult.addressId });
 
     const cancel = await request(app)
       .post(`${API}/orders/${placed.body.data.order.id}/cancel`)
@@ -315,7 +289,7 @@ describe('POST /orders/:id/cancel', () => {
     const placed = await request(app)
       .post(`${API}/orders`)
       .set(auth(setupResult.token))
-      .send({ addressId: setupResult.addressId, paymentMethod: 'cod' });
+      .send({ addressId: setupResult.addressId });
 
     const { Order } = await import('../src/modules/orders/model.js');
     const order = await Order.findById(placed.body.data.order.id);

@@ -2,11 +2,6 @@ import { ORDER_STATUS } from '../../config/constants.js';
 import { ApiError } from '../../utils/ApiError.js';
 
 const TRANSITIONS = {
-  [ORDER_STATUS.PAYMENT_PENDING]: [
-    ORDER_STATUS.PLACED,
-    ORDER_STATUS.PAYMENT_FAILED,
-    ORDER_STATUS.CANCELLED,
-  ],
   [ORDER_STATUS.PLACED]: [
     ORDER_STATUS.ACCEPTED,
     ORDER_STATUS.REJECTED,
@@ -20,7 +15,6 @@ const TRANSITIONS = {
   [ORDER_STATUS.DELIVERED]: [],
   [ORDER_STATUS.CANCELLED]: [],
   [ORDER_STATUS.REJECTED]: [],
-  [ORDER_STATUS.PAYMENT_FAILED]: [],
 };
 
 export function canTransition(from, to) {
@@ -35,4 +29,12 @@ export function assertTransition(from, to) {
       `Order cannot move from ${from} to ${to}.`
     );
   }
+}
+
+export function applyStatus(order, to, { by, note = '', at = new Date() } = {}) {
+  assertTransition(order.status, to);
+  order.status = to;
+  order.timeline.push({ status: to, by, note, at });
+  if (to === ORDER_STATUS.DELIVERED) order.cashCollectedAt = at;
+  return order;
 }
