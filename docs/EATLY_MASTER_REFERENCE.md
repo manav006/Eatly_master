@@ -271,13 +271,15 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
 | carts | user (ref, unique), restaurant (ref), items[ {menuItem, variantId, addons[], quantity, note} ] |
-| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, rejectedAt, rejectReason, cancelledAt, cancelledBy, cancelReason |
+| orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, rejectedAt, rejectReason, cancelledAt, cancelledBy, cancelReason, payoutId (ref payouts, set when included in a restaurant payout) |
 | riderprofiles | user (ref, unique), vehicleType [bike, scooter, cycle, car], vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], rejectReason, kycDocs[ {type, number, publicId, format, verified} ], isOnline, location Point (2dsphere), lastSeenAt, cashInHand (integer paise), bank {holderName, accountNoEncrypted, ifsc, upiId} |
-| deliveries | order (ref, unique), rider (ref), status [searching, assigned, reached_restaurant, picked_up, delivered, cancelled], offers[ {rider, offeredAt, expiresAt, response [pending, accepted, declined, expired]} ], searchStartedAt, reassignedAt (last admin restart), assignedAt, reachedRestaurantAt, pickedUpAt, deliveredAt, cancelledAt, alertedAt, distanceKm, earning (integer paise) |
+| deliveries | order (ref, unique), rider (ref), status [searching, assigned, reached_restaurant, picked_up, delivered, cancelled], offers[ {rider, offeredAt, expiresAt, response [pending, accepted, declined, expired]} ], searchStartedAt, reassignedAt (last admin restart), assignedAt, reachedRestaurantAt, pickedUpAt, deliveredAt, cancelledAt, alertedAt, distanceKm, earning (integer paise), payoutId (ref payouts, set when included in a rider payout) |
 | coupons | code (unique), type [percent, flat], value, maxDiscount, minOrder, validFrom, validTo, usageLimit, perUserLimit, restaurant (nullable), isActive |
+| banners | title, imageUrl, linkType [none, restaurant, coupon], linkTarget (restaurant id or coupon code), startsAt, endsAt, isActive, sortOrder |
+| riderdeposits | rider (ref users), amount (integer paise), reference, note, recordedBy (ref users), at |
 | reviews | order (ref, unique), customer, restaurant, restaurantRating, riderRating, comment, restaurantReply |
 | notifications | user (ref), title, body, data, isRead |
-| payouts | partyType [restaurant, rider], party (ref), periodStart, periodEnd, gross, commission, taxes, net, status, reference |
+| payouts | partyType [restaurant, rider], party (ref), periodStart, periodEnd, gross, commission, taxes, net, status [pending, paid], reference, note, ordersCount, paidAt, createdBy |
 | settings | key (unique), value (mixed). Section 9 lists the numeric settings editable through the admin API. |
 | auditlogs | admin (ref users), action (e.g. settings.update), targetType, targetId (string ID, or platform for settings), details, at, timestamps. Sorted by at then _id descending. |
 | otps | phone, otpHash, attempts, expiresAt (TTL index, auto-deleted) |
@@ -352,7 +354,8 @@ These are **assumed starting values**. All of them must live in the **settings**
 | Rider earning | Rs 20 base + Rs 6 per km + bonuses (`riderBasePay` 2000 paise, `riderPerKm` 600 paise) |
 | Rider search | `riderSearchRadiusKm` 5 km, offer timeout `riderOfferTimeoutSec` 30 s, admin alert after `riderAlertMin` 5 min |
 | Cancellation | Customers can cancel while PLACED. Admins can cancel until the order reaches a terminal status. |
-| Payout cycle | Weekly to restaurants and riders (bank/UPI), computed from delivered orders |
+| Payout cycle | Weekly to restaurants and riders (bank/UPI), computed from delivered orders. Payout records are bookkeeping only - the admin pays people outside the app. |
+| Rider cash | Riders keep the cash they collect (`cashInHand`). A recorded deposit lowers it and can never take it below zero. |
 | Cash on Delivery | The only payment method for now. Customer pays cash to the rider; no gateway and no refunds. |
 
 
@@ -379,9 +382,15 @@ subtotal    = sum(item price x qty, including variant and add-ons)
 discount    = coupon discount (capped by max_discount)
 taxes       = GST on (subtotal - discount) + GST on fees where applicable
 total       = subtotal - discount + delivery_fee + packaging_fee + platform_fee + taxes
-restaurant_payout = subtotal - discount_funded_by_restaurant - commission - commission_gst
+restaurant_payout = net of a payout record:
+  gross      = sum(subtotal - discount) of delivered orders
+  commission = round(gross x restaurant.commissionPct / 100)
+  net        = gross - commission
+rider_payout  = sum(delivery earning) = riderBasePay + riderPerKm x distanceKm per delivery
 RULE: the server recalculates everything. Never trust prices sent by the app.
 ```
+
+A delivered order or delivery joins at most one payout (`payoutId`). Generating payouts again for the same period finds nothing new, so nothing is paid twice. Coupon discounts are treated as restaurant-funded (the simplest option until the funder is tracked).
 
 
 ## India compliance checklist (confirm with a CA / lawyer before launch)
@@ -446,9 +455,13 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | POST | /admin/orders/:id/cancel, /admin/orders/:id/reassign-rider | A | Cancel requires reason. Reassign works on active orders before pickup. Optional riderId (profile or user ID) prioritizes an approved, online, available rider regardless of distance or GPS age. Automatic selection uses normal eligibility rules. A busy or ineligible preferred rider returns 409 and preserves the prior assignment. |
 | GET / PATCH | /admin/users, /admin/users/:id/block, /admin/users/:id/unblock | A | Filter by role and literal name, phone or email search (q). Blocking disconnects sockets and invalidates access on subsequent authenticated requests. Admin accounts are protected. |
 | GET | /admin/audit-logs | A | Filters admin, action, targetType, targetId, from, to. All admin list endpoints accept page and limit. |
-| CRUD | /admin/coupons, /admin/banners, /admin/zones | A | Planned for a later admin part. |
+| CRUD | /admin/coupons | A | Codes stored uppercase, unique. List includes usedCount. Delete removes an unused coupon; a used coupon is deactivated instead. |
+| CRUD | /admin/banners | A | Upload the image with POST /uploads/image first. linkType none, restaurant or coupon. GET /home returns active, in-date banners ordered by sortOrder. |
+| POST | /admin/riders/:id/cash-deposit and GET /admin/riders/:id/cash-ledger | A | Deposit lowers cash in hand (never below zero). Ledger lists cash collected per delivery and all deposits. |
 | GET / PUT | /admin/settings | A | Read effective settings or update selected keys within Section 9 bounds. Every successful admin write commits with its audit entry. |
-| GET / POST | /admin/payouts | A | Planned for a later admin part. |
+| POST | /admin/payouts/generate | A | One pending payout per restaurant or rider for delivered orders/deliveries in the period. Safe to repeat. |
+| GET / PATCH | /admin/payouts, /admin/payouts/:id and /admin/payouts/:id/mark-paid | A | Filters partyType, status, party, period range; ?format=csv. Detail lists included orders. Mark-paid sets reference, note and paidAt once. |
+| GET | /admin/reports/sales, /admin/reports/cancellations, /admin/reports/riders | A | Sales by day or restaurant, cancellations by reason and by who, rider deliveries/earnings/cash. All accept ?format=csv. |
 
 
 ## Realtime (Socket.IO) events

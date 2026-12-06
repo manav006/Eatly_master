@@ -619,6 +619,52 @@ Assumptions and limits: Date filters use order creation time in IST, omitted bou
 
 NEXT STEP: Phase 7 Part B when requested.
 
+## Session 12 - 2026-12-06 - opencode / SubQ Savant 1.4
+
+Phase 7, Part B of 3 (server: coupons, banners, rider cash, payouts, reports). Part C and Phase 8 were not started. The repo matched the log: Phase 7 Part A is committed at baa6e48 and the docs described it correctly.
+
+Done:
+- **Coupons** `src/modules/admin/coupons.js` + routes: GET /admin/coupons (with usedCount per coupon), POST, GET /:couponId, PATCH, DELETE. Codes are uppercase and unique (409 COUPON_EXISTS). A coupon that has been used is deactivated on delete, never removed (`{ deactivated: true }`).
+- **Banners** `src/modules/banners/model.js`, `src/modules/admin/banners.js` + routes: full CRUD. linkType none/restaurant/coupon with linkTarget checked (restaurant must exist, coupon code must exist). Images use the existing POST /uploads/image. `GET /api/v1/home` now returns active, in-date banners ordered by sortOrder (`discovery.service.js`).
+- **Rider cash** `src/modules/payouts/model.js` (RiderDeposit), `src/modules/admin/cash.js` + routes: POST /admin/riders/:id/cash-deposit (atomic `cashInHand >= amount` update, so it never goes below zero; 409 INSUFFICIENT_CASH_IN_HAND) and GET /admin/riders/:id/cash-ledger (cash per delivered delivery + deposits + totals).
+- **Payouts** `src/modules/payouts/model.js` (Payout), `src/modules/admin/payouts.js` + routes: POST /admin/payouts/generate { partyType, periodStart, periodEnd } creates one pending payout per restaurant or rider, marks orders (`payoutId` on orders) or deliveries (`payoutId` on deliveries) so nothing is paid twice, and is idempotent for the same period. Restaurant gross = sum(subtotal - discount), commission = commissionPct of gross, net = gross - commission. Rider net = sum(delivery earning). GET /admin/payouts (filters + CSV), GET /admin/payouts/:id (with included orders), PATCH /admin/payouts/:id/mark-paid.
+- **Reports** `src/modules/admin/reports.js` + routes: GET /admin/reports/sales (groupBy day|restaurant), /cancellations (by reason and by who), /riders (deliveries, earnings, cash in hand). All accept ?format=csv. `src/utils/csv.js` escapes commas, quotes and newlines.
+- **Audit**: every Part B admin write goes through `audited()`. `transaction.js` now also resolves couponId/bannerId/payoutId and accepts a targetId returned by the change (for creates).
+- **Swagger** `config/adminSwagger.js` + `swagger.js` v0.10.0: all new admin paths and the updated /home banner description.
+- **Seed** `src/seed/demoOrders.js` + `npm run seed:demo-orders`: refuses in production, removes the previous demo run (orderNo prefix EATLY-DEMO-), creates 40 orders over 7 days across the 3 restaurants (35 delivered with riders + deliveries and earnings, 3 cancelled, 2 rejected), recomputes the riders' cash in hand from delivered orders minus deposits and prints the admin phone. Verified twice against the dev database.
+- **Tests** `server/tests/adminPartB.test.js` (8 new): coupon rules, duplicate code, usage count and deactivate-if-used; banners only active and in date on /home; deposit never below zero; restaurant payout math, idempotency and no order twice; rider payout math and mark-paid once; CSV escaping; sales/cancellations/riders reports; non-admin rejection. **Full suite: 123 tests passing (12 suites).**
+
+Files changed (server/):
+- New: `src/modules/banners/model.js`, `src/modules/payouts/model.js`, `src/modules/admin/{coupons,banners,cash,payouts,reports}.js`, `src/utils/csv.js`, `src/seed/demoOrders.js`, `tests/adminPartB.test.js`.
+- Edited: `src/modules/admin/{routes,filters,transaction}.js`, `src/modules/orders/model.js`, `src/modules/delivery/model.js`, `src/modules/restaurants/discovery.service.js`, `src/config/{swagger,adminSwagger}.js`, `package.json` (new script only), `docs/EATLY_MASTER_REFERENCE.md`, `docs/PROGRESS.md`.
+
+In progress: nothing half-done.
+
+Assumptions:
+- Coupon discounts are treated as restaurant-funded when computing restaurant payouts (the app does not record who funds a discount).
+- Restaurant payout uses the restaurant's current commissionPct at generation time (the order does not snapshot it).
+- Payout periods use `deliveredAt`; reports use order `createdAt` (same as the dashboard), except the riders report which uses delivery `deliveredAt`.
+- `?format=csv` responses are plain CSV files, not the JSON envelope.
+- POST /admin/riders/:id/cash-deposit takes the RiderProfile id (same as the existing admin rider routes).
+
+Known limits:
+- No admin UI yet (Part B is the server; the admin client screens come in Part C).
+- A payout cannot be undone (no delete/unmark-paid); mistakes need a manual database fix for now.
+- Payout generation is transactional; a concurrent second run can abort with a write conflict - just run it again.
+- First `npm test` of a run can still hit the mongodb-memory-server startup timeout; re-run.
+
+How to run:
+```
+cd server
+npm install
+npm run seed              # only if the dev database is empty
+npm run seed:demo-orders  # ~40 historical orders with riders and earnings
+npm run dev               # http://localhost:5000 (docs: /api-docs)
+npm test                  # 123 tests
+```
+
+NEXT STEP: Phase 7 Part C when requested (admin client screens).
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -635,3 +681,4 @@ NEXT STEP: Phase 7 Part B when requested.
 | 9 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 6 done: RiderProfile + Delivery models, assignment engine ($geoNear nearest rider, offers with expiry, decline/expiry to next rider, admin alert), rider API (register/KYC/online/location/offers/deliveries/OTP/earnings), rider socket location forwarded to the order customer, 15-second offer sweep, admin rider moderation, dev route refuses when a rider is assigned, Swagger v0.8.0, seeded approved riders, 14 new tests (106 total); client rider app (registration/KYC, approval screens, online toggle + GPS, offer popup with sound, active delivery with Maps links and OTP, earnings, history), customer tracking map + rider card, rider info on the restaurant board, admin rider review pages. | Phase 7: Admin panel (dashboard, order monitoring, settings, coupons, zones, payouts) |
 | 10 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed "rider gets no order": the rider's GPS was 18.1 km from the nearest restaurant (5 km search radius). Demo restaurants moved to the Parul University area in the seed (applied), default map centre updated, going online refreshes lastSeenAt when a position is known. 106 tests passing. | Phase 7: Admin panel |
 | 11 | 6 Dec 2026 | Codex | Phase 7 Part A server core, audited writes, order control, user blocking, settings, dashboard and Swagger. 115 tests passed. | Phase 7 Part B |
+| 12 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 7 Part B server: admin coupon CRUD (deactivate-if-used), banners + home feed, rider cash deposits and ledger, idempotent restaurant/rider payouts with payoutId, CSV reports (sales, cancellations, riders, payouts), audit entries, Swagger v0.10.0, seed:demo-orders, 8 new tests (123 total). | Phase 7 Part C (admin client screens) |

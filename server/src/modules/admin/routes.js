@@ -8,14 +8,22 @@ import { listRestaurantsQuerySchema, approveRestaurantSchema, rejectRestaurantSc
 import { getRestaurant, getRestaurants, getRider, getRiders } from './controller.js';
 import { approve, reject, suspend, approveRider, rejectRider, blockRider } from './service.js';
 import { id, dashboardQuery, ordersQuery, auditQuery, usersQuery, settingsBody,
-  empty, commission, reassign } from './filters.js';
+  empty, commission, reassign, couponsQuery, couponBody, couponPatch, bannersQuery,
+  bannerBody, bannerPatch, cashDepositBody, payoutGenerate, payoutsQuery, markPaidBody,
+  salesReportQuery, cancellationsReportQuery, ridersReportQuery } from './filters.js';
 import { dashboard, orders, orderDetail, users, auditLogs } from './reporting.js';
 import { cancel, reassignOrder, changeRestaurant, setUserActive, readSettings, updateSettings } from './operations.js';
+import { listCoupons, getCoupon, createCoupon, updateCoupon, deleteCoupon } from './coupons.js';
+import { listBanners, getBanner, createBanner, updateBanner, deleteBanner } from './banners.js';
+import { depositCash, cashLedger } from './cash.js';
+import { generatePayouts, listPayouts, getPayout, markPayoutPaid } from './payouts.js';
+import { salesReport, cancellationsReport, ridersReport } from './reports.js';
 import { audited } from './transaction.js';
+import { toCsv } from '../../utils/csv.js';
 
 const router = Router();
 router.use(authenticate, requireRole('admin'));
-for (const name of ['id', 'restaurantId', 'riderId']) {
+for (const name of ['id', 'restaurantId', 'riderId', 'couponId', 'bannerId', 'payoutId']) {
   router.param(name, validate(z.object({ [name]: id }), 'params'));
 }
 
@@ -25,6 +33,22 @@ function response(res, data, meta = null) {
 function list(service) {
   return asyncHandler(async (req, res) => {
     const { data, meta } = await service(req.query);
+    response(res, data, meta);
+  });
+}
+function one(service) {
+  return asyncHandler(async (req, res) =>
+    response(res, (await service(Object.values(req.params)[0])).data));
+}
+// JSON by default; ?format=csv downloads the rows as a CSV file.
+function file(service) {
+  return asyncHandler(async (req, res) => {
+    const { data, meta = null, csv } = await service(req.query);
+    if (req.query.format === 'csv') {
+      res.attachment('eatly-report.csv');
+      res.type('text/csv').send(toCsv(csv));
+      return;
+    }
     response(res, data, meta);
   });
 }
@@ -64,4 +88,36 @@ router.patch('/riders/:riderId/reject', validate(rejectRiderSchema), write('ride
   async req => ({ data: await rejectRider(req.params.riderId, req.body.reason) })));
 router.patch('/riders/:riderId/block', validate(empty), write('rider', 'block',
   async req => ({ data: await blockRider(req.params.riderId) })));
+router.post('/riders/:riderId/cash-deposit', validate(cashDepositBody), write('rider', 'cash-deposit',
+  req => depositCash(req.params.riderId, req.body, req.user._id)));
+router.get('/riders/:riderId/cash-ledger', one(cashLedger));
+
+// Coupons - a used coupon is deactivated instead of deleted.
+router.get('/coupons', validate(couponsQuery, 'query'), list(listCoupons));
+router.post('/coupons', validate(couponBody), write('coupon', 'create', req => createCoupon(req.body)));
+router.get('/coupons/:couponId', one(getCoupon));
+router.patch('/coupons/:couponId', validate(couponPatch), write('coupon', 'update',
+  req => updateCoupon(req.params.couponId, req.body)));
+router.delete('/coupons/:couponId', write('coupon', 'delete', req => deleteCoupon(req.params.couponId)));
+
+// Banners - upload the image first with POST /uploads/image, then save its URL here.
+router.get('/banners', validate(bannersQuery, 'query'), list(listBanners));
+router.post('/banners', validate(bannerBody), write('banner', 'create', req => createBanner(req.body)));
+router.get('/banners/:bannerId', one(getBanner));
+router.patch('/banners/:bannerId', validate(bannerPatch), write('banner', 'update',
+  req => updateBanner(req.params.bannerId, req.body)));
+router.delete('/banners/:bannerId', write('banner', 'delete', req => deleteBanner(req.params.bannerId)));
+
+// Payouts - bookkeeping records only; the admin pays people outside the app.
+router.post('/payouts/generate', validate(payoutGenerate), write('payout', 'generate',
+  req => generatePayouts(req.body, req.user._id)));
+router.get('/payouts', validate(payoutsQuery, 'query'), file(listPayouts));
+router.get('/payouts/:payoutId', one(getPayout));
+router.patch('/payouts/:payoutId/mark-paid', validate(markPaidBody), write('payout', 'mark-paid',
+  req => markPayoutPaid(req.params.payoutId, req.body)));
+
+// Reports - add ?format=csv to download.
+router.get('/reports/sales', validate(salesReportQuery, 'query'), file(salesReport));
+router.get('/reports/cancellations', validate(cancellationsReportQuery, 'query'), file(cancellationsReport));
+router.get('/reports/riders', validate(ridersReportQuery, 'query'), file(ridersReport));
 export default router;

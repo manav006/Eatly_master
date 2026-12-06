@@ -7,6 +7,36 @@ const page = { page: { type: 'integer', minimum: 1, default: 1 },
   limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 } };
 const date = { ...str, description: 'Inclusive ISO timestamp or YYYY-MM-DD in India Standard Time.' };
 const range = { from: date, to: date };
+const csv = { format: { ...str, enum: ['json', 'csv'], description: 'csv downloads the rows as a file.' } };
+const money = { type: 'integer', minimum: 0, description: 'Integer paise.' };
+const coupon = {
+  code: { ...str, minLength: 2, maxLength: 30, description: 'Stored uppercase.' },
+  type: { ...str, enum: ['percent', 'flat'] },
+  value: { type: 'integer', minimum: 1, description: 'Percent (1-100) or flat paise.' },
+  maxDiscount: { ...money, nullable: true },
+  minOrder: money,
+  validFrom: { ...str, format: 'date-time', nullable: true },
+  validTo: { ...str, format: 'date-time', nullable: true },
+  usageLimit: { type: 'integer', minimum: 0, description: '0 = unlimited.' },
+  perUserLimit: { type: 'integer', minimum: 0, description: '0 = unlimited.' },
+  restaurant: { ...id, nullable: true, description: 'Optional restaurant scope.' },
+  isActive: { type: 'boolean' },
+};
+const banner = {
+  title: { ...str, minLength: 2, maxLength: 80 },
+  imageUrl: { ...str, description: 'Upload first with POST /uploads/image and paste its URL.' },
+  linkType: { ...str, enum: ['none', 'restaurant', 'coupon'] },
+  linkTarget: { ...str, description: 'Restaurant id or coupon code, depending on linkType.' },
+  startsAt: { ...str, format: 'date-time', nullable: true },
+  endsAt: { ...str, format: 'date-time', nullable: true },
+  isActive: { type: 'boolean' },
+  sortOrder: { type: 'integer', minimum: 0, maximum: 1000 },
+};
+const payout = {
+  partyType: { ...str, enum: ['restaurant', 'rider'] },
+  periodStart: { ...str, format: 'date-time' },
+  periodEnd: { ...str, format: 'date-time' },
+};
 const settings = Object.fromEntries(Object.entries(settingsLimits).map(([key, [minimum, maximum]]) =>
   [key, { type: fractional.includes(key) ? 'number' : 'integer', minimum, maximum }]));
 
@@ -43,4 +73,56 @@ export const adminPaths = {
   '/admin/restaurants/{restaurantId}/unsuspend': { patch: operation('Restore suspended restaurant to approved', { path: 'restaurantId' }) },
   '/admin/settings': { get: operation('Read editable settings with defaults'),
     put: operation('Update supplied settings. Monetary amounts are integer paise.', { body: settings }) },
+
+  '/admin/coupons': {
+    get: operation('List coupons with how many orders used each one', { query: { ...page,
+      q: str, active: { type: 'boolean' }, restaurant: id } }),
+    post: operation('Create a coupon', { body: coupon, required: ['code', 'type', 'value'] }),
+  },
+  '/admin/coupons/{couponId}': {
+    get: operation('One coupon with its usage count', { path: 'couponId' }),
+    patch: operation('Update coupon fields', { path: 'couponId', body: coupon }),
+    delete: operation('Delete a coupon, or deactivate it if it was already used', { path: 'couponId' }),
+  },
+  '/admin/banners': {
+    get: operation('List home banners', { query: { ...page, active: { type: 'boolean' } } }),
+    post: operation('Create a home banner', { body: banner, required: ['title', 'imageUrl'] }),
+  },
+  '/admin/banners/{bannerId}': {
+    get: operation('One banner', { path: 'bannerId' }),
+    patch: operation('Update banner fields', { path: 'bannerId', body: banner }),
+    delete: operation('Delete a banner', { path: 'bannerId' }),
+  },
+  '/admin/riders/{riderId}/cash-deposit': {
+    post: operation('Record cash handed in by a rider (lowers cash in hand, never below zero)', { path: 'riderId',
+      body: { amount: { ...money, minimum: 1 }, reference: str, note: str }, required: ['amount'] }),
+  },
+  '/admin/riders/{riderId}/cash-ledger': {
+    get: operation('Cash collected per delivery and all deposits for a rider', { path: 'riderId' }),
+  },
+  '/admin/payouts/generate': {
+    post: operation('Create pending payouts for delivered orders or deliveries in a period (safe to repeat)', {
+      body: payout, required: ['partyType', 'periodStart', 'periodEnd'] }),
+  },
+  '/admin/payouts': {
+    get: operation('List payout records', { query: { ...range, ...page, ...csv,
+      partyType: { ...str, enum: ['restaurant', 'rider'] }, status: { ...str, enum: ['pending', 'paid'] }, party: id } }),
+  },
+  '/admin/payouts/{payoutId}': {
+    get: operation('One payout with the orders it covers', { path: 'payoutId' }),
+  },
+  '/admin/payouts/{payoutId}/mark-paid': {
+    patch: operation('Mark a pending payout as paid', { path: 'payoutId',
+      body: { reference: str, note: str } }),
+  },
+  '/admin/reports/sales': {
+    get: operation('Delivered sales by day or restaurant', { query: { ...range, ...csv,
+      groupBy: { ...str, enum: ['day', 'restaurant'], default: 'day' } } }),
+  },
+  '/admin/reports/cancellations': {
+    get: operation('Cancelled and rejected orders by reason and by who did it', { query: { ...range, ...csv } }),
+  },
+  '/admin/reports/riders': {
+    get: operation('Per-rider deliveries, earnings and cash in hand', { query: { ...range, ...csv } }),
+  },
 };

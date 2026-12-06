@@ -84,12 +84,14 @@ const deliverySchema = new mongoose.Schema(
     alertedAt: { type: Date, default: null },
     distanceKm: { type: Number, default: null },
     earning: { type: Number, default: null },
+    payoutId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payout', default: null },
   },
   { timestamps: true }
 );
 
 deliverySchema.index({ rider: 1, status: 1 });
 deliverySchema.index({ status: 1, createdAt: 1 });
+deliverySchema.index({ status: 1, deliveredAt: 1, payoutId: 1 });
 
 export const RiderProfile = mongoose.model('RiderProfile', riderProfileSchema);
 export const Delivery = mongoose.model('Delivery', deliverySchema);

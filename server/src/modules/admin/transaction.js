@@ -14,12 +14,12 @@ auditSchema.index({ at: -1, _id: -1 });
 export const AuditLog = mongoose.model('AuditLog', auditSchema);
 
 export async function audited(req, targetType, action, change) {
-  const { id, restaurantId, riderId } = req.params;
-  const targetId = id ?? restaurantId ?? riderId ?? 'platform';
+  const { id, restaurantId, riderId, couponId, bannerId, payoutId } = req.params;
+  const requestedTarget = id ?? restaurantId ?? riderId ?? couponId ?? bannerId ?? payoutId ?? 'platform';
   const result = await transaction(async () => {
     const result = await change();
     await AuditLog.create({
-      admin: req.user._id, targetType, targetId, action: targetType + '.' + action,
+      admin: req.user._id, targetType, targetId: result.targetId ?? requestedTarget, action: targetType + '.' + action,
       details: result.details ?? req.body ?? {},
     });
     return result;

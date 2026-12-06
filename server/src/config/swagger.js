@@ -27,9 +27,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.9.0',
+    version: '0.10.0',
     description:
-      'Food ordering and delivery marketplace API. Phase 7 Part A: admin dashboard, orders, moderation, settings and audit logs. Cash on delivery only.',
+      'Food ordering and delivery marketplace API. Phase 7 Part B: admin coupons, banners, rider cash, payouts and reports. Cash on delivery only; payouts are bookkeeping records.',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -496,7 +496,7 @@ export const swaggerDocument = {
           { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
         ],
         responses: {
-          200: { description: '{ cuisineChips, topRated, fastest, banners: [] }' },
+          200: { description: '{ cuisineChips, topRated, fastest, banners: [{ id, title, imageUrl, linkType, linkTarget }] (active, in-date only), serviceRadiusKm }' },
         },
       },
     },

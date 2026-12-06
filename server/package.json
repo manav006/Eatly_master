@@ -13,6 +13,7 @@
     "start": "node src/server.js",
     "seed": "node src/seed/seed.js",
     "seed:reset": "node src/seed/seed.js --reset",
+    "seed:demo-orders": "node src/seed/demoOrders.js",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand"
   },
   "dependencies": {

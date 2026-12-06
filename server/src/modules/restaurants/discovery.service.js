@@ -5,6 +5,7 @@ import { haversineKm, round1 } from '../../utils/geo.js';
 import { getSetting } from '../settings/service.js';
 import { Restaurant } from './model.js';
 import { MenuCategory, MenuItem } from '../menu/model.js';
+import { Banner } from '../banners/model.js';
 
 const AVG_TRAVEL_SPEED_KMH = 20;
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -271,11 +272,29 @@ export async function getHomeFeed({ lat, lng }) {
     .slice(0, 6);
   const fastest = sortRestaurants(openViews, 'time').slice(0, 6);
 
+  // Only banners that are switched on and inside their date window.
+  const bannerDocs = await Banner.find({
+    isActive: true,
+    $and: [
+      { $or: [{ startsAt: null }, { startsAt: { $lte: now } }] },
+      { $or: [{ endsAt: null }, { endsAt: { $gte: now } }] },
+    ],
+  })
+    .sort({ sortOrder: 1, createdAt: 1 })
+    .limit(10)
+    .lean();
+
   return {
     cuisineChips,
     topRated,
     fastest,
-    banners: [],
+    banners: bannerDocs.map((banner) => ({
+      id: banner._id,
+      title: banner.title,
+      imageUrl: banner.imageUrl,
+      linkType: banner.linkType,
+      linkTarget: banner.linkTarget,
+    })),
     serviceRadiusKm: radiusKm,
   };
 }
