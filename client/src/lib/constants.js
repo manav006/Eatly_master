@@ -54,3 +54,9 @@ export const STATUS_LABELS = {
   rejected: 'Rejected',
   suspended: 'Suspended',
 };
+
+// Keep in sync with server/src/config/constants.js TERMS_VERSION.
+export const TERMS_VERSION = '2026-12-07';
+
+export const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'support@eatly.in';
+export const SUPPORT_PHONE = import.meta.env.VITE_SUPPORT_PHONE || '+91 90000 00000';

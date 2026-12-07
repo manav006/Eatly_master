@@ -2,7 +2,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { requestOtp, verifyOtp, rotateRefresh, revokeRefresh } from './service.js';
 
 export const requestOtpController = asyncHandler(async (req, res) => {
-  const data = await requestOtp(req.body.phone);
+  const data = await requestOtp(req.body.phone, req.ip);
   res.status(200).json({ success: true, data, error: null, meta: null });
 });
 

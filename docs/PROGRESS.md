@@ -775,6 +775,57 @@ npm run build
 NEXT STEP:
 - Manual walkthrough of Phase 8 (rate a delivered order, hearts, reorder, bell, invoice, replies, admin hide/unhide), then Phase 9 when the owner asks. Do not start Phase 9 in this session.
 
+## Session 15 - 2026-12-07 - opencode / SubQ Savant 1.4
+
+Phase 9, Part A: production hardening in code. **Nothing was deployed and no paid service or account was created.** Deployment stays with the owner.
+
+Done:
+- **Production config guard** `server/src/config/productionEnv.js`: with `NODE_ENV=production`, Zod validates `MONGODB_URI`, 32+ character and different JWT secrets, a non-localhost `CLIENT_URL`, MSG91 keys, Cloudinary keys and that `DEV_FIXED_OTP` is unset. `server.js` refuses to start with one clear list of every problem. `server/src/config/env.js` gained `TRUST_PROXY`, `ENABLE_API_DOCS`, OTP hourly limits, `MSG91_SENDER_ID`, `SENTRY_DSN` and geocoding values.
+- **Real SMS OTP** `server/src/modules/auth/sms.service.js`: MSG91 OTP API through `fetch` with a 10 s timeout, optional sender id, clear 502/504 errors. Development still logs the fixed OTP. OTPs are random 6 digits in production, hashed, 5 min, 5 attempts (already) and now also limited per phone (5/hour) and per IP (20/hour) with TTL-backed counters (`OtpRequest` model, no Redis).
+- **Dev and seed safety** `server/src/utils/devGuard.js`: one shared guard for the dev order route, `seed`, `seed:reset` and `seed:demo-orders` (all refuse production). New `npm run create-admin -- +91XXXXXXXXXX` (`server/src/seed/createAdmin.js`) creates or promotes an admin in any environment. Demo admin numbers remain only in the dev seed.
+- **Security fixes** `server/src/app.js` now sets `trust proxy` from env, caps JSON bodies at 200 KB, disables `x-powered-by`, adds request ids, and hides Swagger in production unless `ENABLE_API_DOCS=true`. Order creation has a 30/15 min rate limit and the geocoding proxy 60/15 min. Error responses hide 5xx details in production and never include stacks. New structured logger masks phone numbers and redacts secrets. Findings are written in `docs/SECURITY_REVIEW.md`.
+- **Reliability** `server/src/server.js`: graceful shutdown on SIGTERM/SIGINT (cron, Socket.IO, HTTP server, Mongo), `unhandledRejection` / `uncaughtException` logging, Sentry capture, and an index check at startup. `server/src/config/indexes.js` + `npm run sync-indexes`: production sets `autoIndex=false` and refuses to start when an index is missing. `server/src/jobs/sweeps.js` now skips an overlapping accept/rider sweep in the same process. `GET /api/v1/health` reports `databaseOk`, the app version and the request id (503 when the DB is down).
+- **Optional Sentry** `server/src/monitoring/sentry.js` and `client/src/lib/sentry.js`: activates only with `SENTRY_DSN` / `VITE_SENTRY_DSN`; both scrub request bodies, cookies, auth headers, user identity and phone numbers. This added the only new packages: `@sentry/node` and `@sentry/react`.
+- **Geocoding layer** `client/src/lib/geocoding.js` (provider chosen by `VITE_GEOCODING_PROVIDER`: `nominatim`, `server` or `google`; existing 350 ms debounce kept) and a cached, rate-limited server proxy `server/src/modules/geocoding/*` with a real User-Agent from env. No paid key was added.
+- **Legal and account pages** `client/src/areas/legal/LegalPage.jsx` (Privacy, Terms, Cancellation/Refunds, Contact, How Eatly works - all marked DRAFT for a lawyer) plus footer and profile links. First login now requires accepting Terms and Privacy (version stored on the user). `POST /users/me/accept-terms` and `POST /users/me/delete-request` were added, and admin Customers shows the deletion request list (`GET /admin/account-deletions`).
+- **Client resilience** `NetworkBanner` (server unreachable), `AppErrorBoundary` (friendly crash screen), rider area lazy-loaded, PWA checked with `npm run build` + `npm run preview` (manifest `Eatly`, 3 icons, standalone, service worker and SPA fallback all 200).
+- **Docs** `docs/DEPLOYMENT.md` (beginner steps, env table, admin bootstrap, index sync, single-instance rule, backups/restore, retention, go-live checklist, troubleshooting) and `docs/SECURITY_REVIEW.md` (route inventory, fixes, accepted risks). Master Reference Sections 4, 6 and 10 updated; Swagger covers the new routes.
+- **Tests** `server/tests/hardening.test.js` (22 new): production config guard, dev/seed guards, dev route in production, mocked MSG91 success/failure/timeout, OTP limits per phone and IP, the live 429, create-admin, terms acceptance + deletion request, and production error hiding.
+
+In progress: nothing half-done.
+
+Assumptions:
+- Production requires MSG91 and Cloudinary keys as well as the database and JWT secrets, because real OTP and KYC uploads are core flows.
+- `BANK_ENCRYPTION_KEY` stays recommended rather than required (it falls back to `JWT_SECRET`).
+- Account deletion is a recorded request handled by an admin, never a one-click delete (legal retention).
+- Terms version is `2026-12-07` on both server and client.
+- `ENABLE_API_DOCS` defaults to on in development/test and off in production.
+
+Known limits:
+- No deployment, domain, DLT registration or paid geocoding key was set up (owner does this).
+- Sentry is only verified by the build/imports, not with a real DSN.
+- No penetration test; `npm audit` still reports transitive vulnerabilities.
+- Rate limits, Socket.IO rooms and cron are in memory - the API must run as exactly one instance.
+
+How to run:
+```
+# Development
+cd server && npm run seed && npm run dev
+cd client && npm run dev
+
+# Tests and checks
+cd server && npm test
+cd client && npm run build
+
+# New production-only commands (documented in docs/DEPLOYMENT.md)
+cd server
+npm run create-admin -- +919000000001
+npm run sync-indexes
+```
+
+NEXT STEP:
+- Owner deploys following `docs/DEPLOYMENT.md` (Atlas, one API instance, client, MSG91/Cloudinary, sync indexes, create admin), then we fix anything the real deployment reveals. Phase 9 Part B (if any) when the owner asks.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -794,3 +845,4 @@ NEXT STEP:
 | 12 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 7 Part B server: admin coupon CRUD (deactivate-if-used), banners + home feed, rider cash deposits and ledger, idempotent restaurant/rider payouts with payoutId, CSV reports (sales, cancellations, riders, payouts), audit entries, Swagger v0.10.0, seed:demo-orders, 8 new tests (123 total). | Phase 7 Part C (admin client screens) |
 | 13 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 7 Part C done: admin layout with sidebar/mobile menu, Dashboard (KPIs, bar chart, alerts, live), Orders + detail (cancel/reassign with confirms), Restaurants (search/commission/unsuspend), Customers, Coupons, Banners (upload + preview), Payouts & cash (generate, CSV, mark paid, rider deposits), Reports (+CSV), Settings (units + change summary), Audit log. Small server additions (dashboard no-rider count, audit admin names, always-open test fixture hours). Client builds; 123 server tests pass. | Phase 8: Engagement |
 | 14 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 8 done: reviews with atomic rating aggregates, public/portal/admin review APIs + replies + audited hide/unhide, favourites with isFavorite flags, reorder with warnings and cart replacement, 30-day notifications over Socket.IO, structured COD invoices, seed demo reviews/favourites/notifications, Swagger v0.11.0, 16 new tests (139 total); client rating sheet, review lists, hearts, favourites page, reorder dialogs, notification bell + pages, printable invoice, restaurant replies page, rider rating, admin moderation. | Phase 9 when requested |
+| 15 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 9 Part A done (no deployment): production env guard, real MSG91 OTP + per-phone/IP limits, shared dev/seed safety + create-admin script, security fixes and review (trust proxy, body limits, order/geocode limits, docs off in prod, log masking, request ids), graceful shutdown + index sync + sweep lock + health DB check, optional Sentry with PII scrubbing, geocoding provider layer + cached proxy, legal pages + terms acceptance + deletion requests, network/error screens, PWA preview check, DEPLOYMENT.md + SECURITY_REVIEW.md, 22 new tests. | Owner deploys with DEPLOYMENT.md |

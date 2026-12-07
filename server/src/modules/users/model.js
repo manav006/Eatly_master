@@ -29,6 +29,10 @@ const userSchema = new mongoose.Schema(
     fcmTokens: { type: [String], default: [] },
     addresses: { type: [addressSchema], default: [] },
     favorites: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Restaurant' }],
+    acceptedTermsAt: { type: Date, default: null },
+    acceptedTermsVersion: { type: String, trim: true, default: '' },
+    deleteRequestedAt: { type: Date, default: null },
+    deleteRequestReason: { type: String, trim: true, maxlength: 300, default: '' },
   },
   { timestamps: true }
 );

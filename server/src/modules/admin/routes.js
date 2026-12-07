@@ -20,6 +20,7 @@ import { generatePayouts, listPayouts, getPayout, markPayoutPaid } from './payou
 import { salesReport, cancellationsReport, ridersReport } from './reports.js';
 import { adminReviewsQuerySchema } from '../reviews/schema.js';
 import { adminListReviews, setReviewHidden } from '../reviews/service.js';
+import { accountDeletions } from './deletions.js';
 import { audited } from './transaction.js';
 import { toCsv } from '../../utils/csv.js';
 
@@ -63,6 +64,7 @@ router.get('/orders/:id', asyncHandler(async (req, res) => response(res, await o
 router.post('/orders/:id/cancel', validate(z.object({ reason: z.string().trim().min(1).max(300) }).strict()), write('order', 'cancel', req => cancel(req.params.id, req.body.reason)));
 router.post('/orders/:id/reassign-rider', validate(reassign), write('order', 'reassign-rider', req => reassignOrder(req.params.id, req.body.riderId)));
 router.get('/audit-logs', validate(auditQuery, 'query'), list(auditLogs));
+router.get('/account-deletions', list(accountDeletions));
 router.get('/users', validate(usersQuery, 'query'), list(users));
 router.patch('/users/:id/block', validate(empty), write('user', 'block', req => setUserActive(req.params.id, false)));
 router.patch('/users/:id/unblock', validate(empty), write('user', 'unblock', req => setUserActive(req.params.id, true)));

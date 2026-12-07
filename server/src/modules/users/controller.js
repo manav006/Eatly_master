@@ -6,6 +6,8 @@ import {
   addAddress,
   updateAddress,
   deleteAddress,
+  acceptTerms,
+  requestAccountDeletion,
 } from './service.js';
 
 export const getMe = asyncHandler(async (req, res) => {
@@ -35,5 +37,15 @@ export const patchAddress = asyncHandler(async (req, res) => {
 
 export const removeAddress = asyncHandler(async (req, res) => {
   const data = await deleteAddress(req.user, req.params.addressId);
+  res.status(200).json({ success: true, data, error: null, meta: null });
+});
+
+export const postAcceptTerms = asyncHandler(async (req, res) => {
+  const data = await acceptTerms(req.user, req.body.version);
+  res.status(200).json({ success: true, data, error: null, meta: null });
+});
+
+export const postDeleteRequest = asyncHandler(async (req, res) => {
+  const data = await requestAccountDeletion(req.user, req.body.reason);
   res.status(200).json({ success: true, data, error: null, meta: null });
 });

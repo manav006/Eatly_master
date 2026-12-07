@@ -1,5 +1,11 @@
 export const API_PREFIX = '/api/v1';
 
+// Bump this when the Terms or Privacy text changes; users must accept again.
+export const TERMS_VERSION = '2026-12-07';
+
+// Bump this when the API changes shape; shown on /health and in Swagger.
+export const APP_VERSION = '0.1.0';
+
 export const ROLES = {
   CUSTOMER: 'customer',
   RESTAURANT_OWNER: 'restaurant_owner',

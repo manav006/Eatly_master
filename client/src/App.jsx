@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppRoutes from './routes.jsx';
 import CustomerShell from './components/CustomerShell.jsx';
 import NotificationBell from './components/NotificationBell.jsx';
+import NetworkBanner from './components/NetworkBanner.jsx';
+import AppErrorBoundary from './components/AppErrorBoundary.jsx';
 import { useAuthStore } from './store/authStore.js';
 import { getMe } from './api/users.js';
 import { useLogout } from './lib/useLogout.js';
@@ -22,7 +24,7 @@ const AREAS = [
   { to: '/admin', label: 'Admin' },
 ];
 
-const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses', '/favorites', '/notifications'];
+const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses', '/favorites', '/notifications', '/legal', '/contact', '/how-it-works'];
 
 function isCustomerPath(pathname) {
   return CUSTOMER_PATHS.some((path) => (path === '/' ? pathname === '/' : pathname.startsWith(path)));
@@ -43,6 +45,7 @@ function AppInner() {
   if (isCustomerPath(pathname)) {
     return (
       <CustomerShell>
+        <NetworkBanner />
         <AppRoutes />
       </CustomerShell>
     );
@@ -50,7 +53,12 @@ function AppInner() {
 
   // The admin area brings its own layout (sidebar, menu, logout).
   if (pathname.startsWith('/admin')) {
-    return <AppRoutes />;
+    return (
+      <>
+        <NetworkBanner />
+        <AppRoutes />
+      </>
+    );
   }
 
   return (
@@ -95,6 +103,7 @@ function AppInner() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-8">
+        <NetworkBanner />
         <AppRoutes />
       </main>
 
@@ -108,7 +117,9 @@ function AppInner() {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AppInner />
+      <AppErrorBoundary>
+        <AppInner />
+      </AppErrorBoundary>
     </QueryClientProvider>
   );
 }

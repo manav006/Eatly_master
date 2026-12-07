@@ -31,3 +31,11 @@ export const addressSchema = z.object({
 });
 
 export const updateAddressSchema = addressSchema.partial();
+
+export const acceptTermsSchema = z
+  .object({ version: z.string().trim().min(1).max(30) })
+  .strict();
+
+export const deleteRequestSchema = z
+  .object({ reason: z.string().trim().max(300).optional().default('') })
+  .strict();

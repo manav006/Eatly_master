@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { requestOtp, verifyOtp } from '../api/auth.js';
-import { updateMe } from '../api/users.js';
+import { acceptTerms, updateMe } from '../api/users.js';
 import { useAuthStore } from '../store/authStore.js';
-import { areaPathForRole } from '../lib/constants.js';
+import { areaPathForRole, TERMS_VERSION } from '../lib/constants.js';
 import { apiErrorMessage } from '../lib/apiError.js';
 
 export default function LoginPage() {
@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [devOtp, setDevOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [agreed, setAgreed] = useState(false);
 
   const from = location.state?.from || null;
 
@@ -29,6 +30,15 @@ export default function LoginPage() {
         (home !== '/' && from.startsWith(home)) ||
         (home === '/' && from.startsWith('/')));
     navigate(canUseFrom ? from : home, { replace: true });
+  }
+
+  // First login must accept the Terms and Privacy Policy before continuing.
+  function proceed(user) {
+    if (!user.acceptedTermsAt) {
+      setStep('terms');
+      return;
+    }
+    goNext(user.role);
   }
 
   async function handleRequest(event) {
@@ -57,7 +67,7 @@ export default function LoginPage() {
       if (data.isNewUser && !data.user.name) {
         setStep('name');
       } else {
-        goNext(data.user.role);
+        proceed(data.user);
       }
     } catch (err) {
       setError(apiErrorMessage(err));
@@ -72,6 +82,22 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const user = await updateMe({ name });
+      setUser(user);
+      proceed(user);
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleTerms(event) {
+    event.preventDefault();
+    if (!agreed) return;
+    setError('');
+    setLoading(true);
+    try {
+      const user = await acceptTerms(TERMS_VERSION);
       setUser(user);
       goNext(user.role);
     } catch (err) {
@@ -177,6 +203,38 @@ export default function LoginPage() {
               className="w-full rounded-lg bg-eatly px-4 py-3 font-semibold text-white hover:bg-eatly-dark disabled:opacity-60"
             >
               {loading ? 'Saving...' : 'Continue'}
+            </button>
+          </form>
+        )}
+
+        {step === 'terms' && (
+          <form className="mt-6 space-y-4" onSubmit={handleTerms}>
+            <p className="text-sm text-gray-600">
+              Before you continue, please read and accept our{' '}
+              <a href="/legal/terms" target="_blank" rel="noreferrer" className="font-semibold text-eatly underline">
+                Terms of Use
+              </a>{' '}
+              and{' '}
+              <a href="/legal/privacy" target="_blank" rel="noreferrer" className="font-semibold text-eatly underline">
+                Privacy Policy
+              </a>
+              .
+            </p>
+            <label className="flex items-start gap-2 rounded-lg border border-gray-200 p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={agreed}
+                onChange={(event) => setAgreed(event.target.checked)}
+                className="mt-0.5 accent-eatly"
+              />
+              I am 18 or older and I accept the Terms of Use and Privacy Policy.
+            </label>
+            <button
+              type="submit"
+              disabled={loading || !agreed}
+              className="w-full rounded-lg bg-eatly px-4 py-3 font-semibold text-white hover:bg-eatly-dark disabled:opacity-60"
+            >
+              {loading ? 'Saving...' : 'Accept and continue'}
             </button>
           </form>
         )}

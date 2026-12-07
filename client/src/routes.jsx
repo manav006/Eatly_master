@@ -16,13 +16,14 @@ import InvoicePage from './areas/customer/InvoicePage.jsx';
 import NotificationsPage from './areas/NotificationsPage.jsx';
 import RestaurantHome from './areas/restaurant/RestaurantHome.jsx';
 import RestaurantReviews from './areas/restaurant/RestaurantReviews.jsx';
-import RiderHome from './areas/rider/RiderHome.jsx';
 import AdminLayout from './areas/admin/AdminLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import LegalPage from './areas/legal/LegalPage.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './components/NotFound.jsx';
 
 const LocationPicker = lazy(() => import('./areas/customer/LocationPicker.jsx'));
+const RiderHome = lazy(() => import('./areas/rider/RiderHome.jsx'));
 
 // Admin screens are lazy-loaded: customers on a phone never download them.
 const AdminDashboard = lazy(() => import('./areas/admin/AdminDashboard.jsx'));
@@ -50,6 +51,13 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+
+      {/* Public legal and information pages (linked from the footer and profile). */}
+      <Route path="/legal/privacy" element={<LegalPage kind="privacy" />} />
+      <Route path="/legal/terms" element={<LegalPage kind="terms" />} />
+      <Route path="/legal/refunds" element={<LegalPage kind="refunds" />} />
+      <Route path="/contact" element={<LegalPage kind="contact" />} />
+      <Route path="/how-it-works" element={<LegalPage kind="how" />} />
 
       {/* Customer discovery is public - no login needed to browse. */}
       <Route path="/" element={<CustomerHome />} />
@@ -184,7 +192,9 @@ export default function AppRoutes() {
         path="/rider/*"
         element={
           <ProtectedRoute area="rider">
-            <RiderHome />
+            <Suspense fallback={<PageFallback />}>
+              <RiderHome />
+            </Suspense>
           </ProtectedRoute>
         }
       />

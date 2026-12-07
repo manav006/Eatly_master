@@ -7,9 +7,11 @@ import {
   refreshExpiryDate,
   signAccessToken,
 } from '../../utils/token.js';
-import { Otp, RefreshToken } from './model.js';
+import { Otp, OtpRequest, RefreshToken } from './model.js';
 import { User } from '../users/model.js';
 import { sendOtpSms } from './sms.service.js';
+
+const HOUR_MS = 60 * 60 * 1000;
 
 async function issueSession(user, device = 'web') {
   const accessToken = signAccessToken(user);
@@ -25,7 +27,38 @@ async function issueSession(user, device = 'web') {
   return { accessToken, refreshToken };
 }
 
-export async function requestOtp(phone) {
+export async function recordOtpRequest(
+  phone,
+  ip,
+  { phoneLimit = env.otpPhoneHourlyLimit, ipLimit = env.otpIpHourlyLimit } = {}
+) {
+  const since = new Date(Date.now() - HOUR_MS);
+  const [phoneCount, ipCount] = await Promise.all([
+    OtpRequest.countDocuments({ phone, createdAt: { $gte: since } }),
+    ip ? OtpRequest.countDocuments({ ip, createdAt: { $gte: since } }) : 0,
+  ]);
+
+  if (phoneCount >= phoneLimit) {
+    throw new ApiError(
+      429,
+      'OTP_RATE_LIMITED',
+      'Too many OTP requests for this number. Please try again in an hour.'
+    );
+  }
+  if (ip && ipCount >= ipLimit) {
+    throw new ApiError(
+      429,
+      'OTP_RATE_LIMITED',
+      'Too many OTP requests from this network. Please try again later.'
+    );
+  }
+
+  await OtpRequest.create({ phone, ip: ip || '' });
+}
+
+export async function requestOtp(phone, ip = '') {
+  await recordOtpRequest(phone, ip);
+
   const otp = isProduction ? generateOtp() : env.devFixedOtp;
 
   await Otp.deleteMany({ phone });

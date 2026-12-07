@@ -1874,6 +1874,60 @@ export const swaggerDocument = {
         responses: { 200: { description: '{ updated }' } },
       },
     },
+    '/users/me/accept-terms': {
+      post: {
+        tags: ['Users'],
+        summary: 'Accept the Terms of Use and Privacy Policy (stored with a version)',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['version'],
+                properties: { version: { type: 'string', example: '2026-12-07' } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Updated user with acceptedTermsAt and acceptedTermsVersion' } },
+      },
+    },
+    '/users/me/delete-request': {
+      post: {
+        tags: ['Users'],
+        summary: 'Request account deletion (an admin reviews it first)',
+        security: bearer,
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { reason: { type: 'string', maxLength: 300 } } },
+            },
+          },
+        },
+        responses: { 200: { description: '{ requestedAt, reason }' } },
+      },
+    },
+    '/geocode/search': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Address search proxy (cached, rate limited, provider set by GEOCODING_PROVIDER_URL)',
+        parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 3 } }],
+        responses: { 200: { description: '[{ lat, lng, label }]' }, 429: { description: 'RATE_LIMITED' } },
+      },
+    },
+    '/geocode/reverse': {
+      get: {
+        tags: ['Discovery'],
+        summary: 'Reverse geocode proxy (cached, rate limited)',
+        parameters: [
+          { name: 'lat', in: 'query', required: true, schema: { type: 'number' } },
+          { name: 'lng', in: 'query', required: true, schema: { type: 'number' } },
+        ],
+        responses: { 200: { description: '{ label, city, pincode }' } },
+      },
+    },
   },
 };
 

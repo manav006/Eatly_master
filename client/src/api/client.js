@@ -19,9 +19,18 @@ api.interceptors.request.use((config) => {
 
 let refreshPromise = null;
 
+function notifyNetwork(state) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(state === 'error' ? 'eatly:network-error' : 'eatly:network-ok'));
+}
+
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    notifyNetwork('ok');
+    return response;
+  },
   async (error) => {
+    if (!error.response) notifyNetwork('error');
     const { config, response } = error;
     const status = response?.status;
     const isAuthCall = config?.url?.includes('/auth/');

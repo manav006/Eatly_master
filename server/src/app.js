@@ -6,6 +6,7 @@ import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
 import { API_PREFIX } from './config/constants.js';
 import { swaggerDocument } from './config/swagger.js';
+import { requestId } from './middleware/requestId.js';
 import healthRoutes from './modules/health/health.routes.js';
 import authRoutes from './modules/auth/routes.js';
 import userRoutes from './modules/users/routes.js';
@@ -24,17 +25,27 @@ import reviewPortalRoutes from './modules/reviews/portal.routes.js';
 import notificationRoutes from './modules/notifications/routes.js';
 import favoriteRoutes from './modules/favorites/routes.js';
 import invoiceRoutes from './modules/orders/invoice.routes.js';
+import geocodeRoutes from './modules/geocoding/routes.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 const app = express();
 
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true }));
+// Behind Render/Railway/Nginx the client IP is in X-Forwarded-For. Only trust
+// one proxy hop in production so rate limits key on the real visitor.
+if (env.trustProxy) app.set('trust proxy', env.trustProxy);
+app.disable('x-powered-by');
+
+app.use(requestId);
+app.use(express.json({ limit: '200kb' }));
+app.use(express.urlencoded({ extended: true, limit: '200kb' }));
 app.use(mongoSanitize());
 
 // Swagger UI is mounted before helmet: its inline assets would be blocked by the default CSP.
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
-app.get('/api-docs.json', (req, res) => res.json(swaggerDocument));
+// In production it is off unless ENABLE_API_DOCS=true.
+if (env.apiDocsEnabled) {
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+  app.get('/api-docs.json', (req, res) => res.json(swaggerDocument));
+}
 
 app.use(helmet());
 app.use(
@@ -73,6 +84,7 @@ app.use(`${API_PREFIX}/orders`, orderRoutes);
 app.use(`${API_PREFIX}/rider`, riderRoutes);
 app.use(`${API_PREFIX}/notifications`, notificationRoutes);
 app.use(`${API_PREFIX}/favorites`, favoriteRoutes);
+app.use(`${API_PREFIX}/geocode`, geocodeRoutes);
 app.use(API_PREFIX, discoveryRoutes);
 
 app.use(notFound);

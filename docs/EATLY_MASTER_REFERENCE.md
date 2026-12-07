@@ -203,15 +203,23 @@ eatly/
 ```
 server/.env
   PORT=5000   NODE_ENV=development   CLIENT_URL=http://localhost:5173
+  TRUST_PROXY=0                  (1 behind one proxy in production)
   MONGODB_URI=<Atlas connection string>
-  JWT_SECRET, JWT_REFRESH_SECRET
-  DEV_FIXED_OTP=123456            (development only)
-  MSG91_AUTH_KEY, MSG91_TEMPLATE_ID
+  JWT_SECRET, JWT_REFRESH_SECRET  (at least 32 characters each in production)
+  DEV_FIXED_OTP=123456            (development only - startup refuses it in production)
+  OTP_TTL_MINUTES, OTP_MAX_ATTEMPTS, OTP_PHONE_HOURLY_LIMIT, OTP_IP_HOURLY_LIMIT
+  MSG91_AUTH_KEY, MSG91_TEMPLATE_ID, MSG91_SENDER_ID
   CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
+  BANK_ENCRYPTION_KEY, MAX_UPLOAD_MB
+  SENTRY_DSN                     (optional - error monitoring activates only when set)
+  GEOCODING_PROVIDER_URL, GEOCODING_USER_AGENT
   GOOGLE_MAPS_API_KEY, FCM_PROJECT_ID, FCM_PRIVATE_KEY, FCM_CLIENT_EMAIL
 client/.env
   VITE_API_URL=http://localhost:5000/api/v1
   VITE_GOOGLE_MAPS_KEY
+  VITE_GEOCODING_PROVIDER        (nominatim | server | google)
+  VITE_SUPPORT_EMAIL, VITE_SUPPORT_PHONE
+  VITE_SENTRY_DSN               (optional)
 ```
 
 
@@ -266,7 +274,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 
 | Collection | Main fields (embedded items shown in braces) |
 |---|---|
-| users | phone (unique), email, name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId] |
+| users | phone (unique), email, name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId], acceptedTermsAt, acceptedTermsVersion, deleteRequestedAt, deleteRequestReason |
 | restaurants | owner (ref users), name, slug, description, phone, email, address {line1, city, pincode}, location Point (2dsphere), cuisines[], costForTwo, isVegOnly, logoUrl, coverUrl, status [pending, approved, rejected, suspended], rejectReason, isOpen, avgPrepTimeMin, commissionPct, packagingFee, minOrder, ratingSum, ratingAvg, ratingCount, hours[ {day, open, close, isClosed} ], documents[ {type [fssai, gst, pan, bank_proof, other], number, fileUrl, verified} ], bank {holderName, accountNoEncrypted, ifsc, upiId} |
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
@@ -417,7 +425,10 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | POST | /auth/refresh | Public | Rotate refresh token |
 | POST | /auth/logout | Any | Revoke refresh token |
 | GET / PATCH | /users/me | Any | Get and update profile, FCM token |
+| POST | /users/me/accept-terms | Any | Record the accepted Terms/Privacy version |
+| POST | /users/me/delete-request | Any | Request account deletion for an admin to review |
 | CRUD | /users/me/addresses | C | Manage saved addresses |
+| GET | /geocode/search?q and /geocode/reverse?lat&lng | Public | Address search/reverse proxy (cached, rate limited, provider from env) |
 | GET | /restaurants?lat&lng&q&cuisine&veg&sort&page | C | Nearby restaurants with filters |
 | GET | /restaurants/:id | C | Restaurant details (isFavorite included when logged in) |
 | GET | /restaurants/:id/menu | C | Categories and items with variants and add-ons |
@@ -476,6 +487,7 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /admin/reports/sales, /admin/reports/cancellations, /admin/reports/riders | A | Sales by day or restaurant, cancellations by reason and by who, rider deliveries/earnings/cash. All accept ?format=csv. |
 | GET | /admin/reviews?restaurant&rating&hidden&page&limit | A | Review moderation list |
 | PATCH | /admin/reviews/:id/hide, /admin/reviews/:id/unhide | A | Hide/restore a review; adjusts rating aggregates and writes an audit entry |
+| GET | /admin/account-deletions | A | Users who requested account deletion (handled manually for legal retention) |
 
 
 ## Realtime (Socket.IO) events

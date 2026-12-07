@@ -1,16 +1,18 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
-import { ApiError } from '../../utils/ApiError.js';
+import { assertNotProduction } from '../../utils/devGuard.js';
 import { orderParamsSchema } from './schema.js';
 import { postDevAdvance } from './dev.controller.js';
 
-// Development helper only. In production the route refuses every request.
+// Development helper only. The shared guard refuses every request in production.
 function devOnly(req, res, next) {
-  if (process.env.NODE_ENV === 'production') {
-    return next(new ApiError(403, 'DEV_ONLY', 'This route is only available in development.'));
+  try {
+    assertNotProduction('The dev order simulator');
+    return next();
+  } catch (error) {
+    return next(error);
   }
-  return next();
 }
 
 const router = Router();

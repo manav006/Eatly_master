@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { listUsers, blockUser, unblockUser } from '../../api/admin.js';
+import { listUsers, blockUser, unblockUser, listAccountDeletions } from '../../api/admin.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import {
   PageHeader,
@@ -18,6 +18,14 @@ export default function AdminCustomers() {
   const [error, setError] = useState('');
   const [target, setTarget] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [deletions, setDeletions] = useState([]);
+  const [deletionsError, setDeletionsError] = useState('');
+
+  useEffect(() => {
+    listAccountDeletions()
+      .then(setDeletions)
+      .catch(() => setDeletionsError('Could not load account deletion requests.'));
+  }, []);
 
   const load = useCallback(async () => {
     setError('');
@@ -86,6 +94,34 @@ export default function AdminCustomers() {
             </button>
           ) : null}
         </form>
+      </Card>
+
+      <Card title="Account deletion requests" className="mb-4">
+        {deletionsError ? (
+          <p className="text-sm text-red-600">{deletionsError}</p>
+        ) : deletions.length === 0 ? (
+          <p className="text-sm text-gray-400">No deletion requests.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {deletions.map((entry) => (
+              <li key={entry._id} className="py-2 text-sm">
+                <p className="font-semibold">
+                  {entry.name || 'Unnamed'}{' '}
+                  <span className="text-xs font-normal text-gray-400">{entry.phone}</span>{' '}
+                  <span className="text-xs font-normal text-gray-400">({entry.role})</span>
+                </p>
+                <p className="text-xs text-gray-500">
+                  Requested {new Date(entry.deleteRequestedAt).toLocaleString('en-IN')}
+                  {entry.deleteRequestReason ? ` - "${entry.deleteRequestReason}"` : ''}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-[11px] text-gray-400">
+          Handle these by contacting the user, then delete or anonymise data according to the
+          retention rules. There is no one-click delete on purpose.
+        </p>
       </Card>
 
       <AsyncSection

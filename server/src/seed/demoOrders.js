@@ -13,6 +13,7 @@ import { Notification } from '../modules/notifications/model.js';
 import { createNotification } from '../modules/notifications/service.js';
 import { getSetting } from '../modules/settings/service.js';
 import { round1 } from '../utils/geo.js';
+import { exitIfProduction } from '../utils/devGuard.js';
 
 const DEMO_PREFIX = 'EATLY-DEMO-';
 const ORDER_COUNT = 40;
@@ -46,10 +47,7 @@ function timelineFor(status, placedAt, acceptedAt, readyAt, extra) {
 }
 
 async function run() {
-  if (env.nodeEnv === 'production') {
-    console.error('[demo-orders] Refusing to run in production. This script only creates demo data.');
-    process.exit(1);
-  }
+  exitIfProduction('demo-orders');
   if (!env.mongodbUri) {
     console.log('[demo-orders] MONGODB_URI is not set. Add it to server/.env first.');
     process.exit(0);

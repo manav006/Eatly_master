@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { env } from './env.js';
+import { env, isProduction } from './env.js';
 
 const STATE_NAMES = ['disconnected', 'connected', 'connecting', 'disconnecting'];
 
@@ -12,6 +12,9 @@ export async function connectDatabase() {
 
   try {
     mongoose.set('strictQuery', true);
+    // Production creates indexes only through `npm run sync-indexes`; dev and
+    // tests keep the convenient automatic creation.
+    mongoose.set('autoIndex', !isProduction);
     await mongoose.connect(env.mongodbUri);
     console.log('[db] Connected to MongoDB Atlas.');
   } catch (error) {

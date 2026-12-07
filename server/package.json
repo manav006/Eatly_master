@@ -14,9 +14,12 @@
     "seed": "node src/seed/seed.js",
     "seed:reset": "node src/seed/seed.js --reset",
     "seed:demo-orders": "node src/seed/demoOrders.js",
+    "create-admin": "node src/seed/createAdmin.js",
+    "sync-indexes": "node src/seed/syncIndexes.js",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand"
   },
   "dependencies": {
+    "@sentry/node": "^11.23.0",
     "cloudinary": "^2.11.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

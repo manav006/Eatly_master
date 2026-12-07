@@ -136,4 +136,9 @@ export const adminPaths = {
   '/admin/reviews/{id}/unhide': {
     patch: operation('Restore a hidden review and add its rating back', { path: 'id' }),
   },
+  '/admin/account-deletions': {
+    get: operation('Customers who asked for account deletion, newest first', {
+      result: 'Users with deleteRequestedAt and a reason. Handle manually (legal retention).',
+    }),
+  },
 };

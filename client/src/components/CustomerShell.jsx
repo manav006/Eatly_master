@@ -24,7 +24,19 @@ export default function CustomerShell({ children }) {
           </div>
         </div>
       </header>
-      <div className="mx-auto max-w-lg pb-20">{children}</div>
+      <div className="mx-auto max-w-lg pb-20">
+        {children}
+        <footer className="px-4 pb-4 pt-8 text-center text-[11px] text-gray-400 print:hidden">
+          <div className="flex flex-wrap justify-center gap-x-3 gap-y-1">
+            <Link to="/how-it-works" className="underline">How it works</Link>
+            <Link to="/legal/terms" className="underline">Terms</Link>
+            <Link to="/legal/privacy" className="underline">Privacy</Link>
+            <Link to="/legal/refunds" className="underline">Refunds</Link>
+            <Link to="/contact" className="underline">Contact</Link>
+          </div>
+          <p className="mt-2">Eatly · Cash on delivery</p>
+        </footer>
+      </div>
       <BottomNav />
     </div>
   );

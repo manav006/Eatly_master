@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { connectDatabase } from '../config/db.js';
 import { encryptValue } from '../utils/encryption.js';
+import { exitIfProduction } from '../utils/devGuard.js';
 import { User } from '../modules/users/model.js';
 import { Restaurant } from '../modules/restaurants/model.js';
 import { MenuCategory, MenuItem } from '../modules/menu/model.js';
@@ -367,6 +368,7 @@ async function seedCoupons() {  const pizza = await Restaurant.findOne({ slug: '
 }
 
 async function run() {
+  exitIfProduction('seed');
   console.log('[seed] Eatly seed script.');
 
   if (!env.mongodbUri) {

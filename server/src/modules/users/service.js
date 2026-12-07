@@ -1,4 +1,5 @@
 import { ApiError } from '../../utils/ApiError.js';
+import { TERMS_VERSION } from '../../config/constants.js';
 
 export function publicUser(user) {
   return {
@@ -11,6 +12,9 @@ export function publicUser(user) {
     isActive: user.isActive,
     fcmTokens: user.fcmTokens,
     addresses: user.addresses,
+    acceptedTermsAt: user.acceptedTermsAt || null,
+    acceptedTermsVersion: user.acceptedTermsVersion || '',
+    deleteRequestedAt: user.deleteRequestedAt || null,
     createdAt: user.createdAt,
   };
 }
@@ -80,4 +84,26 @@ export async function deleteAddress(user, addressId) {
 
   await user.save();
   return user.addresses;
+}
+
+export async function acceptTerms(user, version) {
+  user.acceptedTermsAt = new Date();
+  user.acceptedTermsVersion = version;
+  await user.save();
+  return publicUser(user);
+}
+
+// Records the request for an admin to handle (real deletion needs a human:
+// orders, payouts and KYC have legal retention rules).
+export async function requestAccountDeletion(user, reason = '') {
+  if (!user.deleteRequestedAt) {
+    user.deleteRequestedAt = new Date();
+    user.deleteRequestReason = reason || '';
+    await user.save();
+  }
+  return {
+    requestedAt: user.deleteRequestedAt,
+    reason: user.deleteRequestReason || '',
+    termsVersion: user.acceptedTermsVersion || TERMS_VERSION,
+  };
 }

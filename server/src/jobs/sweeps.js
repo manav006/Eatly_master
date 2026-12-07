@@ -11,9 +11,30 @@ const AUTO_REJECT_REASON = 'Restaurant did not respond';
 let task = null;
 let riderTask = null;
 
+// One runner per sweep in this process. If a run is slower than the cron
+// interval, the next tick is skipped instead of processing orders twice.
+const running = { accept: false, rider: false };
+async function runExclusive(name, operation) {
+  if (running[name]) return null;
+  running[name] = true;
+  try {
+    return await operation();
+  } finally {
+    running[name] = false;
+  }
+}
+
+export function isSweepRunning(name) {
+  return Boolean(running[name]);
+}
+
 // Auto-reject orders the restaurant did not answer in time.
 // Safe to run twice: the update only applies while the order is still PLACED.
-export async function sweepStaleOrders(now = new Date()) {
+export function sweepStaleOrders(now = new Date()) {
+  return runExclusive('accept', () => sweepStaleOrdersOnce(now));
+}
+
+async function sweepStaleOrdersOnce(now) {
   const acceptTimeoutMin = Number(await getSetting('acceptTimeoutMin')) || 3;
   const cutoff = new Date(now.getTime() - acceptTimeoutMin * 60 * 1000);
 
@@ -67,8 +88,8 @@ export async function sweepStaleOrders(now = new Date()) {
 }
 
 // Expire old rider offers and retry assignment (every 15 seconds).
-export async function sweepRiderOffers(now = new Date()) {
-  return expireOffersAndReassign(now);
+export function sweepRiderOffers(now = new Date()) {
+  return runExclusive('rider', () => expireOffersAndReassign(now));
 }
 
 export function startSweeps() {

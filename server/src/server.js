@@ -1,35 +1,85 @@
 import http from 'node:http';
+import mongoose from 'mongoose';
 import app from './app.js';
-import { env } from './config/env.js';
-import { connectDatabase, databaseState } from './config/db.js';
+import { env, isProduction } from './config/env.js';
+import { assertProductionEnv } from './config/productionEnv.js';
+import { connectDatabase } from './config/db.js';
+import { checkRequiredIndexes } from './config/indexes.js';
 import { ensureDefaultSettings } from './modules/settings/service.js';
 import { initSocket } from './realtime/socket.js';
-import { startSweeps } from './jobs/sweeps.js';
+import { startSweeps, stopSweeps } from './jobs/sweeps.js';
+import { initSentry, captureException } from './monitoring/sentry.js';
+import { logger } from './utils/logger.js';
+
+assertProductionEnv();
+await initSentry();
+
+let httpServer = null;
+let ioServer = null;
+let shuttingDown = false;
+
+async function shutdown(signal, exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info(`[server] ${signal} received - shutting down gracefully.`);
+
+  const withTimeout = (promise, ms) =>
+    Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]).catch(() => {});
+
+  try {
+    stopSweeps();
+    if (ioServer) ioServer.close();
+    if (httpServer) await withTimeout(new Promise((resolve) => httpServer.close(resolve)), 8000);
+    await withTimeout(mongoose.disconnect(), 8000);
+    logger.info('[server] Closed cron jobs, Socket.IO, HTTP server and MongoDB.');
+  } catch (error) {
+    logger.error('[server] Error during shutdown', { error });
+  }
+
+  process.exit(exitCode);
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  logger.error('[server] Unhandled promise rejection', { reason });
+  shutdown('unhandledRejection', 1);
+});
+process.on('uncaughtException', (error) => {
+  logger.error('[server] Uncaught exception', { error });
+  shutdown('uncaughtException', 1);
+});
 
 async function start() {
   await connectDatabase();
 
+  // Production never auto-creates indexes: fail fast with an exact command.
+  await checkRequiredIndexes({ failOnMissing: isProduction });
+
   try {
     await ensureDefaultSettings();
-    console.log('[server] Platform settings are in place (defaults inserted where missing).');
+    logger.info('[server] Platform settings are in place (defaults inserted where missing).');
   } catch (error) {
-    console.warn('[server] Could not seed default settings:', error.message);
+    logger.warn('[server] Could not seed default settings', { error });
   }
 
-  const server = http.createServer(app);
-  initSocket(server);
+  httpServer = http.createServer(app);
+  ioServer = initSocket(httpServer);
   startSweeps();
 
-  server.listen(env.port, () => {
-    console.log(`[server] Eatly API running in ${env.nodeEnv} mode`);
-    console.log(`[server] Health: http://localhost:${env.port}/api/v1/health`);
-    console.log(`[server] Allowing client origin: ${env.clientUrl}`);
-    console.log(`[server] Socket.IO ready on the same port (order updates in real time)`);
-    console.log(`[server] Database: ${databaseState()}`);
+  httpServer.listen(env.port, () => {
+    logger.info(`[server] Eatly API running in ${env.nodeEnv} mode`, {
+      port: env.port,
+      clientUrl: env.clientUrl,
+      trustProxy: env.trustProxy,
+    });
+    logger.info(`[server] Health: http://localhost:${env.port}/api/v1/health`);
+    logger.info('[server] Socket.IO ready on the same port (order updates in real time)');
+    logger.info('[server] Reminder: run exactly ONE API instance (Socket.IO, rate limits and cron are in memory).');
   });
 }
 
 start().catch((error) => {
-  console.error('[server] Failed to start:', error);
+  logger.error('[server] Failed to start', { error });
   process.exit(1);
 });

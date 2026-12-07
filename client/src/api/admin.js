@@ -245,3 +245,9 @@ export async function unhideReview(reviewId) {
   const res = await api.patch(`/admin/reviews/${reviewId}/unhide`);
   return data(res);
 }
+
+// ---- Account deletion requests ----
+export async function listAccountDeletions() {
+  const res = await api.get('/admin/account-deletions');
+  return res.data.data;
+}

@@ -29,3 +29,13 @@ export async function deleteAddress(addressId) {
   const { data } = await api.delete(`/users/me/addresses/${addressId}`);
   return data.data;
 }
+
+export async function acceptTerms(version) {
+  const { data } = await api.post('/users/me/accept-terms', { version });
+  return data.data;
+}
+
+export async function requestAccountDeletion(reason = '') {
+  const { data } = await api.post('/users/me/delete-request', { reason });
+  return data.data;
+}
