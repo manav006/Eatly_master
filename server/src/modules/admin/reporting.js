@@ -1,11 +1,12 @@
 import { Order } from '../orders/model.js';
 import { Restaurant } from '../restaurants/model.js';
-import { RiderProfile } from '../delivery/model.js';
+import { Delivery, RiderProfile } from '../delivery/model.js';
 import { ORDER_STATUS } from '../../config/constants.js';
 import { serializeOrder } from '../orders/service.js';
 import { User } from '../users/model.js';
 import { normalizePhone } from '../../utils/phone.js';
 import { ApiError } from '../../utils/ApiError.js';
+import { getSetting } from '../settings/service.js';
 import { AuditLog } from './transaction.js';
 import { literalSearch, dateFilter } from './filters.js';
 
@@ -16,13 +17,16 @@ export async function dashboard(query, now = new Date()) {
   const week = new Date(today - 6 * dayMs);
   const range = dateFilter(query, 'createdAt');
   const deliveredTotal = { $cond: [{ $eq: ['$status', 'DELIVERED'] }, '$pricing.total', 0] };
-  const [statuses, days, activeRestaurants, restaurantsPendingApproval, ridersOnline, ridersPendingApproval] = await Promise.all([
+  const riderAlertMin = Number(await getSetting('riderAlertMin')) || 5;
+  const [statuses, days, activeRestaurants, restaurantsPendingApproval, ridersOnline, ridersPendingApproval, ordersWaitingForRider] = await Promise.all([
     Order.aggregate([{ $match: range }, { $group: { _id: '$status', orders: { $sum: 1 }, gmv: { $sum: deliveredTotal } } }]),
     Order.aggregate([{ $match: { createdAt: { $gte: week, $lt: new Date(today + dayMs) } } },
       { $group: { _id: { $dateToString: { date: '$createdAt', format: '%Y-%m-%d', timezone: 'Asia/Kolkata' } },
         orders: { $sum: 1 }, gmv: { $sum: deliveredTotal } } }]),
     Restaurant.countDocuments({ status: 'approved' }), Restaurant.countDocuments({ status: 'pending' }),
     RiderProfile.countDocuments({ isOnline: true }), RiderProfile.countDocuments({ kycStatus: 'pending' }),
+    Delivery.countDocuments({ rider: null, status: 'searching',
+      searchStartedAt: { $lte: new Date(+now - riderAlertMin * 60000) } }),
   ]);
   const ordersByStatus = Object.fromEntries(Object.values(ORDER_STATUS).map(s => [s, 0]));
   let ordersInRange = 0, gmv = 0;
@@ -39,6 +43,7 @@ export async function dashboard(query, now = new Date()) {
   return { ordersToday: daily[6].orders, ordersInRange, gmv, daily, ordersByStatus,
     averageOrderValue: ordersByStatus.DELIVERED ? Math.round(gmv / ordersByStatus.DELIVERED) : 0,
     activeRestaurants, restaurantsPendingApproval, ridersOnline, ridersPendingApproval,
+    ordersWaitingForRider, riderAlertMin,
     cancellations: ordersByStatus.CANCELLED, rejections: ordersByStatus.REJECTED };
 }
 
@@ -73,5 +78,6 @@ export function users(query) {
 }
 export function auditLogs(query) {
   const { page, limit, from, to, ...filter } = query;
-  return paginate(AuditLog.find({ ...filter, ...dateFilter({ from, to }, 'at') }), { page, limit }, { at: -1, _id: -1 });
+  return paginate(AuditLog.find({ ...filter, ...dateFilter({ from, to }, 'at') }).populate('admin', 'name phone'),
+    { page, limit }, { at: -1, _id: -1 });
 }

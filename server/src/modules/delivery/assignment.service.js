@@ -11,6 +11,7 @@ import { transaction, afterCommit } from '../../utils/transaction.js';
 import { getSettings } from '../settings/service.js';
 import { Order } from '../orders/model.js';
 import { RiderProfile, Delivery } from './model.js';
+import { createNotification, notifyAdmins } from '../notifications/service.js';
 import {
   emitRiderOffer,
   emitRiderAssigned,
@@ -169,6 +170,12 @@ async function offerAvailableRider(deliveryId, now, preferredUserId, skip) {
           deliveryId: String(deliveryId),
           at: now,
         }));
+        await notifyAdmins({
+          type: 'rider_alert',
+          title: 'Order waiting for a rider',
+          body: `Order ${order.orderNo} has had no rider for ${settings.riderAlertMin || 5} minutes.`,
+          data: { orderId: order._id, restaurantId: order.restaurant._id },
+        });
       }
     }
     return null;
@@ -290,6 +297,19 @@ async function acceptAvailableOffer(riderUser, deliveryId, now) {
     deliveryId: String(deliveryId),
     orderId: String(order._id),
   }));
+
+  await createNotification(order.customer, {
+    type: 'rider_assigned',
+    title: 'Delivery partner assigned',
+    body: `${riderUser.name || 'Your delivery partner'} will deliver your order.`,
+    data: { orderId: order._id, restaurantId: order.restaurant._id },
+  });
+  await createNotification(riderUser._id, {
+    type: 'delivery_assigned',
+    title: 'New delivery assigned',
+    body: `Pick up order ${order.orderNo} from ${order.restaurant.name}.`,
+    data: { orderId: order._id, restaurantId: order.restaurant._id },
+  });
 
   return delivery;
 }

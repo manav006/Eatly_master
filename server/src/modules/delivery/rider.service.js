@@ -14,6 +14,7 @@ import { emitOrderStatus } from '../../realtime/socket.js';
 import { getSetting } from '../settings/service.js';
 import { RiderProfile, Delivery } from './model.js';
 import { acceptOffer, declineOffer, computeRiderEarning } from './assignment.service.js';
+import { createNotification, notifyAdmins } from '../notifications/service.js';
 
 const ACTIVE_DELIVERY_STATUSES = [
   DELIVERY_STATUS.ASSIGNED,
@@ -50,6 +51,8 @@ export function serializeRiderProfile(profile, user, { forAdmin = false } = {}) 
     isOnline: plain.isOnline,
     location: plain.location,
     lastSeenAt: plain.lastSeenAt,
+    ratingAvg: plain.ratingAvg || 0,
+    ratingCount: plain.ratingCount || 0,
     cashInHand: plain.cashInHand,
     bank: {
       holderName: bank.holderName || '',
@@ -152,6 +155,12 @@ export async function registerRider(user, payload) {
     user.role = ROLES.RIDER;
     await user.save();
   }
+
+  await notifyAdmins({
+    type: 'approval_pending',
+    title: 'New delivery partner waiting for approval',
+    body: `${user.name || user.phone} submitted delivery partner KYC.`,
+  });
 
   return profile;
 }
@@ -359,6 +368,14 @@ async function markPickedUpInSession(user, deliveryId) {
   await delivery.save();
 
   afterCommit(() => emitOrderStatus(order, ORDER_STATUS.PICKED_UP));
+
+  await createNotification(order.customer?._id || order.customer, {
+    type: 'order_picked_up',
+    title: 'Order picked up',
+    body: 'Your delivery partner picked up your order and is on the way.',
+    data: { orderId: order._id, restaurantId: order.restaurant?._id },
+  });
+
   return serializeRiderDelivery(delivery);
 }
 
@@ -404,6 +421,14 @@ async function markDeliveredInSession(user, deliveryId, { otp }) {
   );
 
   afterCommit(() => emitOrderStatus(order, ORDER_STATUS.DELIVERED));
+
+  await createNotification(order.customer?._id || order.customer, {
+    type: 'order_delivered',
+    title: 'Order delivered',
+    body: 'Enjoy your food! You can rate this order now.',
+    data: { orderId: order._id, restaurantId: order.restaurant?._id },
+  });
+
   return serializeRiderDelivery(delivery);
 }
 

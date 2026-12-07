@@ -74,6 +74,7 @@ const restaurantSchema = new mongoose.Schema(
     commissionPct: { type: Number, min: 0, max: 100, default: 20 },
     packagingFee: { type: Number, min: 0, default: 0 },
     minOrder: { type: Number, min: 0, default: 0 },
+    ratingSum: { type: Number, min: 0, default: 0 },
     ratingAvg: { type: Number, min: 0, max: 5, default: 0 },
     ratingCount: { type: Number, min: 0, default: 0 },
     hours: { type: [hoursSchema], default: [] },

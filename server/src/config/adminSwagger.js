@@ -125,4 +125,15 @@ export const adminPaths = {
   '/admin/reports/riders': {
     get: operation('Per-rider deliveries, earnings and cash in hand', { query: { ...range, ...csv } }),
   },
+  '/admin/reviews': {
+    get: operation('List reviews for moderation', { query: { ...page, restaurant: id,
+      rating: { type: 'integer', minimum: 1, maximum: 5 },
+      hidden: { type: 'boolean', description: 'Filter by hidden state' } } }),
+  },
+  '/admin/reviews/{id}/hide': {
+    patch: operation('Hide a review and remove its rating from the averages', { path: 'id' }),
+  },
+  '/admin/reviews/{id}/unhide': {
+    patch: operation('Restore a hidden review and add its rating back', { path: 'id' }),
+  },
 };

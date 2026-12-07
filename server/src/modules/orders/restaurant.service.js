@@ -7,6 +7,7 @@ import { Order } from './model.js';
 import { Delivery } from '../delivery/model.js';
 import { serializeOrder } from './service.js';
 import { emitOrderStatus } from '../../realtime/socket.js';
+import { createNotification } from '../notifications/service.js';
 import {
   startAssignmentForOrder,
   cancelDeliveryForOrder,
@@ -94,6 +95,47 @@ async function transition(user, orderId, to, { note = '', prepTimeMin } = {}) {
   await order.save();
 
   emitOrderStatus(order, to);
+
+  const messages = {
+    [ORDER_STATUS.ACCEPTED]: {
+      type: 'order_accepted',
+      title: 'Order accepted',
+      body: `${restaurant.name} accepted your order.${
+        prepTimeMin ? ` Estimated prep time: ${prepTimeMin} min.` : ''
+      }`,
+    },
+    [ORDER_STATUS.REJECTED]: {
+      type: 'order_rejected',
+      title: 'Order rejected',
+      body: `${restaurant.name} could not accept your order. Reason: ${note || 'Not provided'}`,
+    },
+    [ORDER_STATUS.PREPARING]: {
+      type: 'order_preparing',
+      title: 'Your food is being prepared',
+      body: `${restaurant.name} started preparing your order.`,
+    },
+    [ORDER_STATUS.READY]: {
+      type: 'order_ready',
+      title: 'Your order is ready',
+      body: `${restaurant.name} marked your order ready for pickup.`,
+    },
+  };
+  const message = messages[to];
+  if (message) {
+    await createNotification(order.customer, {
+      ...message,
+      data: { orderId: order._id, restaurantId: restaurant._id },
+    });
+  }
+
+  if (to === ORDER_STATUS.REJECTED && order.rider) {
+    await createNotification(order.rider, {
+      type: 'delivery_cancelled',
+      title: 'Delivery cancelled',
+      body: `Order ${order.orderNo} was rejected by the restaurant.`,
+      data: { orderId: order._id, restaurantId: restaurant._id },
+    });
+  }
 
   // Start looking for a rider as soon as the restaurant accepts.
   if (to === ORDER_STATUS.ACCEPTED) {

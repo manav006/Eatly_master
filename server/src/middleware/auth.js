@@ -27,6 +27,23 @@ export const authenticate = asyncHandler(async (req, res, next) => {
   next();
 });
 
+// For public endpoints that show extra data to a logged-in caller (e.g.
+// isFavorite on restaurant lists). A missing or invalid token is ignored.
+export const optionalAuthenticate = asyncHandler(async (req, res, next) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return next();
+
+  try {
+    const payload = verifyAccessToken(token);
+    const user = await User.findById(payload.sub);
+    if (user && user.isActive) req.user = user;
+  } catch {
+    // Treat a bad token as a guest; protected routes still reject it.
+  }
+  return next();
+});
+
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) {

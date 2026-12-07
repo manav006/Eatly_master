@@ -5,10 +5,13 @@ import {
   approveRestaurant,
   rejectRestaurant,
   suspendRestaurant,
+  unsuspendRestaurant,
+  updateCommission,
 } from '../../api/admin.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import { STATUS_LABELS } from '../../lib/constants.js';
 import { formatPaise } from '../../lib/format.js';
+import { ConfirmDialog } from '../../components/admin/AdminUI.jsx';
 
 export default function RestaurantReview() {
   const { restaurantId } = useParams();
@@ -20,6 +23,7 @@ export default function RestaurantReview() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [confirm, setConfirm] = useState(null);
 
   async function load() {
     setError('');
@@ -56,7 +60,7 @@ export default function RestaurantReview() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <Link to="/admin" className="text-sm font-medium text-eatly">
+      <Link to="/admin/restaurants" className="text-sm font-medium text-eatly">
         &larr; Back to restaurants
       </Link>
 
@@ -147,15 +151,32 @@ export default function RestaurantReview() {
             disabled={busy}
             onClick={() =>
               run(async () => {
-                await suspendRestaurant(restaurant.id);
-                setMessage('Restaurant suspended.');
+                await updateCommission(restaurant.id, Number(commission));
+                setMessage('Commission saved.');
                 await load();
               })
             }
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:border-gray-400 disabled:opacity-60"
+            className="rounded-lg border border-eatly px-4 py-2 text-sm font-semibold text-eatly disabled:opacity-60"
           >
-            Suspend
+            Save commission
           </button>
+          {restaurant.status === 'suspended' ? (
+            <button
+              disabled={busy}
+              onClick={() => setConfirm('unsuspend')}
+              className="rounded-lg border border-green-300 px-4 py-2 text-sm font-medium text-green-700 disabled:opacity-60"
+            >
+              Unsuspend
+            </button>
+          ) : (
+            <button
+              disabled={busy}
+              onClick={() => setConfirm('suspend')}
+              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:border-gray-400 disabled:opacity-60"
+            >
+              Suspend
+            </button>
+          )}
         </div>
 
         <div className="mt-4">
@@ -185,9 +206,43 @@ export default function RestaurantReview() {
         </div>
       </div>
 
-      <button onClick={() => navigate('/admin')} className="text-sm text-gray-500 underline">
+      <button onClick={() => navigate('/admin/restaurants')} className="text-sm text-gray-500 underline">
         Back to list
       </button>
+
+      <ConfirmDialog
+        open={confirm === 'suspend'}
+        title="Suspend this restaurant?"
+        message="It disappears from customer search immediately and cannot take orders."
+        confirmLabel="Suspend"
+        busy={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() =>
+          run(async () => {
+            await suspendRestaurant(restaurant.id);
+            setConfirm(null);
+            setMessage('Restaurant suspended.');
+            await load();
+          })
+        }
+      />
+      <ConfirmDialog
+        open={confirm === 'unsuspend'}
+        title="Unsuspend this restaurant?"
+        message="It becomes approved again (and stays closed until the owner opens it)."
+        confirmLabel="Unsuspend"
+        tone="primary"
+        busy={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() =>
+          run(async () => {
+            await unsuspendRestaurant(restaurant.id);
+            setConfirm(null);
+            setMessage('Restaurant unsuspended.');
+            await load();
+          })
+        }
+      />
     </div>
   );
 }

@@ -49,7 +49,7 @@ export default function AdminRiders() {
           <h1 className="text-2xl font-bold">Delivery partners</h1>
           <p className="text-sm text-gray-500">Review KYC, approve, reject or block riders.</p>
         </div>
-        <Link to="/admin" className="text-xs font-semibold text-eatly">
+        <Link to="/admin/restaurants" className="text-xs font-semibold text-eatly">
           ← Restaurants
         </Link>
       </div>

@@ -137,6 +137,9 @@ export default function RiderDashboard({ profile, onRefresh }) {
           <h1 className="text-xl font-extrabold">Hi, {profile.user?.name || 'Delivery partner'}</h1>
           <p className="text-xs text-gray-500">
             {profile.vehicleType} · {profile.vehicleNo}
+            {profile.ratingCount > 0
+              ? ` · ★ ${Number(profile.ratingAvg).toFixed(1)} (${profile.ratingCount})`
+              : ''}
           </p>
         </div>
         <span className="flex items-center gap-1.5 text-[11px] font-medium text-gray-500">

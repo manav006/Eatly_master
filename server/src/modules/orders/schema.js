@@ -27,3 +27,9 @@ export const listOrdersQuerySchema = z.object({
 export const cancelOrderSchema = z.object({
   reason: z.string().trim().max(200).default(''),
 });
+
+export const reorderSchema = z
+  .object({
+    replace: z.boolean().optional().default(false),
+  })
+  .strict();

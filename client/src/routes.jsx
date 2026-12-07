@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import CustomerHome from './areas/customer/CustomerHome.jsx';
 import RestaurantsPage from './areas/customer/RestaurantsPage.jsx';
 import RestaurantPage from './areas/customer/RestaurantPage.jsx';
@@ -11,17 +11,36 @@ import OrderPlacedPage from './areas/customer/OrderPlacedPage.jsx';
 import OrderDetailPage from './areas/customer/OrderDetailPage.jsx';
 import ProfilePage from './areas/customer/ProfilePage.jsx';
 import AddressesPage from './areas/customer/AddressesPage.jsx';
+import FavoritesPage from './areas/customer/FavoritesPage.jsx';
+import InvoicePage from './areas/customer/InvoicePage.jsx';
+import NotificationsPage from './areas/NotificationsPage.jsx';
 import RestaurantHome from './areas/restaurant/RestaurantHome.jsx';
+import RestaurantReviews from './areas/restaurant/RestaurantReviews.jsx';
 import RiderHome from './areas/rider/RiderHome.jsx';
-import AdminHome from './areas/admin/AdminHome.jsx';
-import AdminRiders from './areas/admin/AdminRiders.jsx';
-import RiderReview from './areas/admin/RiderReview.jsx';
-import RestaurantReview from './areas/admin/RestaurantReview.jsx';
+import AdminLayout from './areas/admin/AdminLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './components/NotFound.jsx';
 
 const LocationPicker = lazy(() => import('./areas/customer/LocationPicker.jsx'));
+
+// Admin screens are lazy-loaded: customers on a phone never download them.
+const AdminDashboard = lazy(() => import('./areas/admin/AdminDashboard.jsx'));
+const AdminOrders = lazy(() => import('./areas/admin/AdminOrders.jsx'));
+const AdminOrderDetail = lazy(() => import('./areas/admin/AdminOrderDetail.jsx'));
+const AdminHome = lazy(() => import('./areas/admin/AdminHome.jsx'));
+const AdminRiders = lazy(() => import('./areas/admin/AdminRiders.jsx'));
+const AdminCustomers = lazy(() => import('./areas/admin/AdminCustomers.jsx'));
+const AdminCoupons = lazy(() => import('./areas/admin/AdminCoupons.jsx'));
+const AdminBanners = lazy(() => import('./areas/admin/AdminBanners.jsx'));
+const AdminPayouts = lazy(() => import('./areas/admin/AdminPayouts.jsx'));
+const AdminPayoutDetail = lazy(() => import('./areas/admin/AdminPayoutDetail.jsx'));
+const AdminReports = lazy(() => import('./areas/admin/AdminReports.jsx'));
+const AdminSettings = lazy(() => import('./areas/admin/AdminSettings.jsx'));
+const AdminAuditLogs = lazy(() => import('./areas/admin/AdminAuditLogs.jsx'));
+const AdminReviews = lazy(() => import('./areas/admin/AdminReviews.jsx'));
+const RestaurantReview = lazy(() => import('./areas/admin/RestaurantReview.jsx'));
+const RiderReview = lazy(() => import('./areas/admin/RiderReview.jsx'));
 
 function PageFallback() {
   return <div className="p-8 text-center text-gray-400">Loading...</div>;
@@ -87,6 +106,22 @@ export default function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/orders/:orderId/invoice"
+        element={
+          <ProtectedRoute area="customer">
+            <InvoicePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/notifications"
+        element={
+          <ProtectedRoute area="customer">
+            <NotificationsPage />
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         path="/profile"
@@ -104,12 +139,44 @@ export default function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/favorites"
+        element={
+          <ProtectedRoute area="customer">
+            <FavoritesPage />
+          </ProtectedRoute>
+        }
+      />
 
+      <Route
+        path="/restaurant/reviews"
+        element={
+          <ProtectedRoute area="restaurant">
+            <RestaurantReviews />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/restaurant/notifications"
+        element={
+          <ProtectedRoute area="restaurant">
+            <NotificationsPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/restaurant/*"
         element={
           <ProtectedRoute area="restaurant">
             <RestaurantHome />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/rider/notifications"
+        element={
+          <ProtectedRoute area="rider">
+            <NotificationsPage />
           </ProtectedRoute>
         }
       />
@@ -121,38 +188,35 @@ export default function AppRoutes() {
           </ProtectedRoute>
         }
       />
+
+      {/* Admin area - one layout with a sidebar for every admin screen. */}
       <Route
         path="/admin"
         element={
           <ProtectedRoute area="admin">
-            <AdminHome />
+            <AdminLayout />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path="/admin/restaurants/:restaurantId"
-        element={
-          <ProtectedRoute area="admin">
-            <RestaurantReview />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/admin/riders"
-        element={
-          <ProtectedRoute area="admin">
-            <AdminRiders />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/admin/riders/:riderId"
-        element={
-          <ProtectedRoute area="admin">
-            <RiderReview />
-          </ProtectedRoute>
-        }
-      />
+      >
+        <Route index element={<Navigate to="dashboard" replace />} />
+        <Route path="dashboard" element={<AdminDashboard />} />
+        <Route path="orders" element={<AdminOrders />} />
+        <Route path="orders/:orderId" element={<AdminOrderDetail />} />
+        <Route path="restaurants" element={<AdminHome />} />
+        <Route path="restaurants/:restaurantId" element={<RestaurantReview />} />
+        <Route path="riders" element={<AdminRiders />} />
+        <Route path="riders/:riderId" element={<RiderReview />} />
+        <Route path="customers" element={<AdminCustomers />} />
+        <Route path="coupons" element={<AdminCoupons />} />
+        <Route path="banners" element={<AdminBanners />} />
+        <Route path="payouts" element={<AdminPayouts />} />
+        <Route path="payouts/:payoutId" element={<AdminPayoutDetail />} />
+        <Route path="reports" element={<AdminReports />} />
+        <Route path="reviews" element={<AdminReviews />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="settings" element={<AdminSettings />} />
+        <Route path="audit-logs" element={<AdminAuditLogs />} />
+      </Route>
 
       <Route path="*" element={<NotFound />} />
     </Routes>

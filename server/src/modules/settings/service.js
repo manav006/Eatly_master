@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   riderAlertMin: 5,
   riderBasePay: 2000,
   riderPerKm: 600,
+  reviewWindowDays: 7,
 };
 
 export async function ensureDefaultSettings() {

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { formatPaise } from '../lib/format.js';
+import FavoriteButton from './FavoriteButton.jsx';
 
 export default function RestaurantCard({ restaurant, showDistance = true }) {
   const {
@@ -37,6 +38,7 @@ export default function RestaurantCard({ restaurant, showDistance = true }) {
             PURE VEG
           </span>
         ) : null}
+        <FavoriteButton restaurantId={id} className="absolute right-2 top-2" />
       </div>
 
       <div className="p-3">

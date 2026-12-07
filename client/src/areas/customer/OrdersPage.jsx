@@ -5,6 +5,9 @@ import { useSocketEvent } from '../../lib/socket.js';
 import { formatPaise, formatDateTime, statusChipClass, statusLabel } from '../../lib/format.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
+import ReorderButton from '../../components/ReorderButton.jsx';
+
+const REORDERABLE = ['DELIVERED', 'CANCELLED', 'REJECTED'];
 
 export default function OrdersPage() {
   const queryClient = useQueryClient();
@@ -57,10 +60,10 @@ export default function OrdersPage() {
       ) : (
         <ul className="space-y-3">
           {orders.map((order) => (
-            <li key={order.id}>
+            <li key={order.id} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
               <Link
                 to={`/orders/${order.id}`}
-                className="block rounded-xl border border-gray-200 bg-white p-4 transition hover:border-eatly"
+                className="block p-4 transition hover:bg-gray-50"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-sm font-semibold">{order.orderNo}</span>
@@ -83,6 +86,11 @@ export default function OrdersPage() {
                   </span>
                 </div>
               </Link>
+              {REORDERABLE.includes(order.status) ? (
+                <div className="border-t border-gray-100 px-4 py-2">
+                  <ReorderButton orderId={order.id} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

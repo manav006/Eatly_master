@@ -99,3 +99,14 @@ export async function markRestaurantOrderReady(orderId) {
   const res = await api.post(`/restaurant-portal/orders/${orderId}/ready`);
   return envelope(res).data;
 }
+
+// Reviews
+export async function listMyReviews(params = {}) {
+  const res = await api.get('/restaurant-portal/reviews', { params });
+  return { data: envelope(res).data, meta: envelope(res).meta };
+}
+
+export async function replyToReview(reviewId, reply) {
+  const res = await api.post(`/restaurant-portal/reviews/${reviewId}/reply`, { reply });
+  return envelope(res).data;
+}

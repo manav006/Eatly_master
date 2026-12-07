@@ -18,6 +18,8 @@ import { listBanners, getBanner, createBanner, updateBanner, deleteBanner } from
 import { depositCash, cashLedger } from './cash.js';
 import { generatePayouts, listPayouts, getPayout, markPayoutPaid } from './payouts.js';
 import { salesReport, cancellationsReport, ridersReport } from './reports.js';
+import { adminReviewsQuerySchema } from '../reviews/schema.js';
+import { adminListReviews, setReviewHidden } from '../reviews/service.js';
 import { audited } from './transaction.js';
 import { toCsv } from '../../utils/csv.js';
 
@@ -66,6 +68,14 @@ router.patch('/users/:id/block', validate(empty), write('user', 'block', req => 
 router.patch('/users/:id/unblock', validate(empty), write('user', 'unblock', req => setUserActive(req.params.id, true)));
 router.get('/settings', asyncHandler(async (req, res) => response(res, await readSettings())));
 router.put('/settings', validate(settingsBody), write('settings', 'update', req => updateSettings(req.body)));
+
+// Reviews moderation - hiding a review removes it from the public list and
+// adjusts the restaurant/rider rating aggregates.
+router.get('/reviews', validate(adminReviewsQuerySchema, 'query'), list(adminListReviews));
+router.patch('/reviews/:id/hide', validate(empty), write('review', 'hide',
+  req => setReviewHidden(req.params.id, true, req.user._id)));
+router.patch('/reviews/:id/unhide', validate(empty), write('review', 'unhide',
+  req => setReviewHidden(req.params.id, false, req.user._id)));
 
 router.get('/restaurants', validate(listRestaurantsQuerySchema, 'query'), getRestaurants);
 router.get('/restaurants/:restaurantId', getRestaurant);

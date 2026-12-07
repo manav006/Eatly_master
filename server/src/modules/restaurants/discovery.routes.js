@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
+import { optionalAuthenticate } from '../../middleware/auth.js';
 import {
   restaurantListQuerySchema,
   restaurantDetailQuerySchema,
@@ -16,9 +17,15 @@ import {
 
 const router = Router();
 
-router.get('/restaurants', validate(restaurantListQuerySchema, 'query'), listRestaurants);
+router.get(
+  '/restaurants',
+  optionalAuthenticate,
+  validate(restaurantListQuerySchema, 'query'),
+  listRestaurants
+);
 router.get(
   '/restaurants/:id',
+  optionalAuthenticate,
   validate(restaurantDetailQuerySchema, 'query'),
   getRestaurantDetailsController
 );

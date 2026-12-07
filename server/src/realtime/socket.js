@@ -196,3 +196,8 @@ export function emitAdminRiderAlert(payload) {
   if (!io) return;
   io.to('admin').emit('admin:rider-alert', payload);
 }
+
+export function emitNotification(userId, notification) {
+  if (!io) return;
+  io.to(`user:${idOf(userId)}`).emit('notification:new', notification);
+}

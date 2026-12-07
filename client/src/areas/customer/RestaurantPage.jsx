@@ -8,6 +8,8 @@ import { useAuthStore } from '../../store/authStore.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import VegSymbol from '../../components/VegSymbol.jsx';
+import FavoriteButton from '../../components/FavoriteButton.jsx';
+import RestaurantReviewsSection from '../../components/RestaurantReviewsSection.jsx';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { ErrorState } from '../../components/States.jsx';
 import { formatPaise } from '../../lib/format.js';
@@ -376,14 +378,17 @@ export default function RestaurantPage() {
       <div className="border-b border-gray-100 bg-white px-4 py-4">
         <div className="flex items-start justify-between gap-2">
           <h1 className="text-xl font-extrabold">{restaurant.name}</h1>
-          {restaurant.ratingAvg > 0 ? (
-            <span className="flex shrink-0 items-center gap-1 rounded bg-green-600 px-2 py-1 text-sm font-bold text-white">
-              ★ {restaurant.ratingAvg.toFixed(1)}
-              {restaurant.ratingCount > 0 ? (
-                <span className="text-[10px] font-normal">({restaurant.ratingCount})</span>
-              ) : null}
-            </span>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-2">
+            {restaurant.ratingAvg > 0 ? (
+              <span className="flex items-center gap-1 rounded bg-green-600 px-2 py-1 text-sm font-bold text-white">
+                ★ {restaurant.ratingAvg.toFixed(1)}
+                {restaurant.ratingCount > 0 ? (
+                  <span className="text-[10px] font-normal">({restaurant.ratingCount})</span>
+                ) : null}
+              </span>
+            ) : null}
+            <FavoriteButton restaurantId={restaurantId} />
+          </div>
         </div>
         <p className="mt-1 text-sm text-gray-500">{(restaurant.cuisines || []).join(', ')}</p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
@@ -535,6 +540,12 @@ export default function RestaurantPage() {
           </div>
         </>
       )}
+
+      <RestaurantReviewsSection
+        restaurantId={restaurantId}
+        ratingAvg={restaurant.ratingAvg}
+        ratingCount={restaurant.ratingCount}
+      />
 
       {cart?.items?.length ? (
         <div className="fixed inset-x-0 bottom-14 z-40 px-4">

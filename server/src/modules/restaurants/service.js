@@ -4,6 +4,7 @@ import { ROLES, RESTAURANT_STATUS } from '../../config/constants.js';
 import { uniqueSlug } from '../../utils/slug.js';
 import { encryptValue, maskAccountNumber } from '../../utils/encryption.js';
 import { documentSignedUrl } from '../uploads/cloudinary.service.js';
+import { notifyAdmins } from '../notifications/service.js';
 import { Restaurant } from './model.js';
 
 function toGeoPoint(location) {
@@ -107,6 +108,13 @@ export async function registerRestaurant(user, payload) {
     user.role = ROLES.RESTAURANT_OWNER;
     await user.save();
   }
+
+  await notifyAdmins({
+    type: 'approval_pending',
+    title: 'New restaurant waiting for approval',
+    body: `${restaurant.name} submitted its registration for review.`,
+    data: { restaurantId: restaurant._id },
+  });
 
   return restaurant;
 }

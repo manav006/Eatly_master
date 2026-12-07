@@ -8,12 +8,12 @@ import {
 } from './discovery.service.js';
 
 export const listRestaurants = asyncHandler(async (req, res) => {
-  const result = await listNearbyRestaurants(req.query);
+  const result = await listNearbyRestaurants({ ...req.query, user: req.user });
   res.status(200).json({ success: true, data: result.items, error: null, meta: result.meta });
 });
 
 export const getRestaurantDetailsController = asyncHandler(async (req, res) => {
-  const restaurant = await getRestaurantDetails(req.params.id, req.query);
+  const restaurant = await getRestaurantDetails(req.params.id, { ...req.query, user: req.user });
   res.status(200).json({ success: true, data: restaurant, error: null, meta: null });
 });
 

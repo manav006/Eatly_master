@@ -23,7 +23,11 @@ export default function LoginPage() {
 
   function goNext(role) {
     const home = areaPathForRole(role);
-    const canUseFrom = from && (from === home || (home !== '/' && from.startsWith(home)));
+    const canUseFrom =
+      from &&
+      (from === home ||
+        (home !== '/' && from.startsWith(home)) ||
+        (home === '/' && from.startsWith('/')));
     navigate(canUseFrom ? from : home, { replace: true });
   }
 

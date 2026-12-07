@@ -4,6 +4,7 @@ import { ORDER_STATUS } from '../config/constants.js';
 import { getSetting } from '../modules/settings/service.js';
 import { Order } from '../modules/orders/model.js';
 import { emitOrderStatus } from '../realtime/socket.js';
+import { createNotification } from '../modules/notifications/service.js';
 import { cancelDeliveryForOrder, expireOffersAndReassign } from '../modules/delivery/assignment.service.js';
 
 const AUTO_REJECT_REASON = 'Restaurant did not respond';
@@ -53,6 +54,12 @@ export async function sweepStaleOrders(now = new Date()) {
     if (order) {
       rejected += 1;
       emitOrderStatus(order, ORDER_STATUS.REJECTED, now);
+      await createNotification(order.customer, {
+        type: 'order_rejected',
+        title: 'Order rejected',
+        body: 'The restaurant did not respond in time. Your order was rejected.',
+        data: { orderId: order._id, restaurantId: order.restaurant },
+      });
     }
   }
 

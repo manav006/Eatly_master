@@ -115,6 +115,11 @@ export default function ProfilePage() {
         <p className="text-sm text-gray-500">Add and manage your delivery addresses.</p>
       </Link>
 
+      <Link to="/favorites" className="block rounded-2xl border border-gray-200 bg-white p-6 hover:border-eatly">
+        <h2 className="font-semibold">Favourites</h2>
+        <p className="text-sm text-gray-500">Restaurants you saved with the heart button.</p>
+      </Link>
+
       <div className="rounded-2xl border border-gray-200 bg-white p-6">
         <h2 className="font-semibold">Switch account</h2>
         <p className="mt-1 text-sm text-gray-500">

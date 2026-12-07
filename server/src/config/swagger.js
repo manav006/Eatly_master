@@ -27,9 +27,9 @@ export const swaggerDocument = {
   openapi: '3.0.3',
   info: {
     title: 'Eatly API',
-    version: '0.10.0',
+    version: '0.11.0',
     description:
-      'Food ordering and delivery marketplace API. Phase 7 Part B: admin coupons, banners, rider cash, payouts and reports. Cash on delivery only; payouts are bookkeeping records.',
+      'Food ordering and delivery marketplace API. Phase 8: engagement - reviews and ratings, favourites, reorder, in-app notifications and invoices. Cash on delivery only.',
   },
   servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
   tags: [
@@ -51,13 +51,20 @@ export const swaggerDocument = {
     {
       name: 'Realtime',
       description:
-        'Socket.IO on the same port as the API. Connect with auth: { token: <access token> }. Events: order:new (restaurant room), order:status ({ orderId, status, at }), order:cancelled ({ orderId, reason, at }), rider:offer (rider room), rider:delivery-assigned, order:rider-location ({ orderId, lat, lng, heading, at } - forwarded to the order customer only), admin:rider-alert (admin room). Riders send rider:location { lat, lng, heading } while on a delivery.',
+        'Socket.IO on the same port as the API. Connect with auth: { token: <access token> }. Events: order:new (restaurant room), order:status ({ orderId, status, at }), order:cancelled ({ orderId, reason, at }), rider:offer (rider room), rider:delivery-assigned, order:rider-location ({ orderId, lat, lng, heading, at } - forwarded to the order customer only), admin:rider-alert (admin room), notification:new ({ id, type, title, body, data, isRead, createdAt } - to user:{userId}). Riders send rider:location { lat, lng, heading } while on a delivery.',
     },
     {
       name: 'Rider',
       description:
         'Delivery partner app (role rider). Register, upload KYC, go online, receive offers, deliver with OTP, see earnings.',
     },
+    {
+      name: 'Reviews',
+      description: 'Rate delivered orders and read public restaurant reviews. Replies live under Restaurant portal; moderation under Admin.',
+    },
+    { name: 'Favourites', description: 'Saved restaurants (customer role)' },
+    { name: 'Notifications', description: 'In-app notifications for every role - a user only sees their own. Deleted automatically after 30 days.' },
+    { name: 'Invoices', description: 'Structured invoice data for delivered orders. Print it in the customer app.' },
     { name: 'Dev', description: 'Development-only helpers - every route returns 403 in production' },
   ],
   components: {
@@ -1714,6 +1721,157 @@ export const swaggerDocument = {
           },
         },
         responses: { 200: { description: 'Cancelled order' }, 400: { description: 'CANCEL_NOT_ALLOWED' }, 404: { description: 'Not found' } },
+      },
+    },
+    '/orders/{orderId}/reorder': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Rebuild the cart from a delivered, cancelled or rejected order using CURRENT menu prices',
+        description: 'Returns { cart, warnings: { skippedItems, changedPrices, restaurantClosed } }. 409 CART_RESTAURANT_MISMATCH unless replace=true.',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { replace: { type: 'boolean', default: false } } },
+            },
+          },
+        },
+        responses: { 200: { description: '{ cart, warnings }' }, 400: { description: 'REORDER_NOT_ALLOWED / RESTAURANT_UNAVAILABLE' }, 409: { description: 'CART_RESTAURANT_MISMATCH' } },
+      },
+    },
+    '/orders/{orderId}/invoice': {
+      get: {
+        tags: ['Invoices'],
+        summary: 'Invoice data for a delivered order (owning customer, that restaurant owner or admin)',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: '{ invoiceNo, orderNo, orderDate, deliveredDate, restaurant, customer, items, pricing, payment }' }, 404: { description: 'Not found or not yours' }, 409: { description: 'INVOICE_NOT_AVAILABLE until delivered' } },
+      },
+    },
+    '/orders/{orderId}/review': {
+      post: {
+        tags: ['Reviews'],
+        summary: 'Rate a delivered order (own order, once, within reviewWindowDays)',
+        security: bearer,
+        parameters: [{ name: 'orderId', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['restaurantRating'],
+                properties: {
+                  restaurantRating: { type: 'integer', minimum: 1, maximum: 5 },
+                  riderRating: { type: 'integer', minimum: 1, maximum: 5, description: 'Only when the order had a rider' },
+                  comment: { type: 'string', maxLength: 500 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: 'Created review' }, 400: { description: 'REVIEW_NOT_ALLOWED / REVIEW_WINDOW_CLOSED / NO_RIDER' }, 409: { description: 'REVIEW_EXISTS' } },
+      },
+    },
+    '/restaurants/{restaurantId}/reviews': {
+      get: {
+        tags: ['Reviews'],
+        summary: 'Public restaurant reviews (newest first, hidden reviews excluded, masked customer names)',
+        parameters: [
+          { name: 'restaurantId', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 50 } },
+        ],
+        responses: { 200: { description: '{ items: Review[], meta: { page, limit, total, totalPages, ratingAvg, ratingCount } }' } },
+      },
+    },
+    '/restaurant-portal/reviews': {
+      get: {
+        tags: ['Restaurant portal'],
+        summary: 'Own restaurant reviews with the current average and count',
+        security: bearer,
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, maximum: 50 } },
+        ],
+        responses: { 200: { description: '{ summary: { ratingAvg, ratingCount }, items: Review[] }' } },
+      },
+    },
+    '/restaurant-portal/reviews/{id}/reply': {
+      post: {
+        tags: ['Restaurant portal'],
+        summary: 'Reply to a review on your own restaurant (editable, max 300 characters)',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reply'], properties: { reply: { type: 'string', maxLength: 300 } } } } } },
+        responses: { 200: { description: 'Updated review' }, 404: { description: 'Review not on your restaurant' } },
+      },
+    },
+    '/favorites': {
+      get: {
+        tags: ['Favourites'],
+        summary: 'My favourite restaurants that are still approved (same shape as the nearby list)',
+        security: bearer,
+        parameters: [
+          { name: 'lat', in: 'query', schema: { type: 'number' } },
+          { name: 'lng', in: 'query', schema: { type: 'number' } },
+        ],
+        responses: { 200: { description: 'PublicRestaurant[] with isFavorite=true' } },
+      },
+    },
+    '/favorites/{restaurantId}': {
+      post: {
+        tags: ['Favourites'],
+        summary: 'Add a restaurant to favourites (idempotent)',
+        security: bearer,
+        parameters: [{ name: 'restaurantId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: '{ restaurantId, isFavorite: true }' } },
+      },
+      delete: {
+        tags: ['Favourites'],
+        summary: 'Remove a restaurant from favourites (idempotent)',
+        security: bearer,
+        parameters: [{ name: 'restaurantId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: '{ restaurantId, isFavorite: false }' } },
+      },
+    },
+    '/notifications': {
+      get: {
+        tags: ['Notifications'],
+        summary: 'My notifications, newest first',
+        security: bearer,
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+          { name: 'unread', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: { 200: { description: '{ items: Notification[], meta: { page, limit, total, totalPages, unreadCount } }' } },
+      },
+    },
+    '/notifications/unread-count': {
+      get: {
+        tags: ['Notifications'],
+        summary: 'Unread notification count for the badge',
+        security: bearer,
+        responses: { 200: { description: '{ count }' } },
+      },
+    },
+    '/notifications/{id}/read': {
+      patch: {
+        tags: ['Notifications'],
+        summary: 'Mark one of my notifications as read',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Updated notification' }, 404: { description: 'Not yours or missing' } },
+      },
+    },
+    '/notifications/read-all': {
+      post: {
+        tags: ['Notifications'],
+        summary: 'Mark all my notifications as read',
+        security: bearer,
+        responses: { 200: { description: '{ updated }' } },
       },
     },
   },

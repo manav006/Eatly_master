@@ -12,6 +12,8 @@ import { validateCouponForCart, serializeCoupon } from '../coupons/service.js';
 import { applyStatus } from './stateMachine.js';
 import { Order } from './model.js';
 import { RiderProfile } from '../delivery/model.js';
+import { Review } from '../reviews/model.js';
+import { createNotification } from '../notifications/service.js';
 import {
   emitNewOrder,
   emitOrderStatus,
@@ -213,6 +215,13 @@ export async function createOrder(user, payload) {
 
   emitNewOrder(order);
 
+  await createNotification(context.restaurant.owner, {
+    type: 'new_order',
+    title: 'New order received',
+    body: `Order ${order.orderNo} is waiting for your response.`,
+    data: { orderId: order._id, restaurantId: context.restaurant._id },
+  });
+
   return {
     order: serializeOrder(order, { detail: true }),
   };
@@ -263,6 +272,28 @@ export async function getOrder(user, orderId) {
       };
     }
   }
+
+  // The rating prompt needs to know whether this order was already reviewed
+  // and whether the review window is still open.
+  const review = await Review.findOne({ order: order._id })
+    .select('restaurantRating riderRating comment createdAt')
+    .lean();
+  const settings = await getSettings(['reviewWindowDays']);
+  const windowDays = Number(settings.reviewWindowDays) || 7;
+  const deliveredAt = order.deliveredAt || order.updatedAt;
+  view.review = review
+    ? {
+        restaurantRating: review.restaurantRating,
+        riderRating: review.riderRating ?? null,
+        comment: review.comment || '',
+        createdAt: review.createdAt,
+      }
+    : null;
+  view.reviewWindowOpen =
+    order.status === ORDER_STATUS.DELIVERED &&
+    Boolean(deliveredAt) &&
+    Date.now() - new Date(deliveredAt).getTime() <= windowDays * 24 * 60 * 60 * 1000;
+
   return view;
 }
 
@@ -273,7 +304,7 @@ export function cancelOrder(user, orderId, payload) {
 async function cancelPlacedOrder(user, orderId, payload) {
   const order = await Order.findOne({ _id: orderId, customer: user._id }).populate(
     'restaurant',
-    'name'
+    'name owner'
   );
   if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
 
@@ -299,6 +330,15 @@ async function cancelPlacedOrder(user, orderId, payload) {
     emitOrderStatus(order, ORDER_STATUS.CANCELLED);
     emitOrderCancelled(order, reason, order.cancelledAt, rider ? [rider] : []);
   });
+
+  if (order.restaurant?.owner) {
+    await createNotification(order.restaurant.owner, {
+      type: 'order_cancelled',
+      title: 'Order cancelled',
+      body: `Order ${order.orderNo} was cancelled by the customer.`,
+      data: { orderId: order._id, restaurantId: order.restaurant._id },
+    });
+  }
 
   return serializeOrder(order, { detail: true });
 }

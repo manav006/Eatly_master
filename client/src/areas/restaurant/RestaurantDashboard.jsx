@@ -65,6 +65,19 @@ export default function RestaurantDashboard({ restaurant, onRefresh }) {
         <span className="text-2xl">→</span>
       </Link>
 
+      <Link
+        to="/restaurant/reviews"
+        className="flex items-center justify-between rounded-2xl border border-gray-200 bg-white p-5 hover:border-eatly"
+      >
+        <div>
+          <h2 className="font-bold">Reviews</h2>
+          <p className="text-sm text-gray-600">
+            See your average rating and reply publicly to customers.
+          </p>
+        </div>
+        <span className="text-2xl">→</span>
+      </Link>
+
       <MenuManager />
       <HoursEditor initialHours={restaurant.hours} />
     </div>

@@ -267,18 +267,18 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | Collection | Main fields (embedded items shown in braces) |
 |---|---|
 | users | phone (unique), email, name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId] |
-| restaurants | owner (ref users), name, slug, description, phone, email, address {line1, city, pincode}, location Point (2dsphere), cuisines[], costForTwo, isVegOnly, logoUrl, coverUrl, status [pending, approved, rejected, suspended], rejectReason, isOpen, avgPrepTimeMin, commissionPct, packagingFee, minOrder, ratingAvg, ratingCount, hours[ {day, open, close, isClosed} ], documents[ {type [fssai, gst, pan, bank_proof, other], number, fileUrl, verified} ], bank {holderName, accountNoEncrypted, ifsc, upiId} |
+| restaurants | owner (ref users), name, slug, description, phone, email, address {line1, city, pincode}, location Point (2dsphere), cuisines[], costForTwo, isVegOnly, logoUrl, coverUrl, status [pending, approved, rejected, suspended], rejectReason, isOpen, avgPrepTimeMin, commissionPct, packagingFee, minOrder, ratingSum, ratingAvg, ratingCount, hours[ {day, open, close, isClosed} ], documents[ {type [fssai, gst, pan, bank_proof, other], number, fileUrl, verified} ], bank {holderName, accountNoEncrypted, ifsc, upiId} |
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
 | carts | user (ref, unique), restaurant (ref), items[ {menuItem, variantId, addons[], quantity, note} ] |
 | orders | orderNo, customer (ref), restaurant (ref), rider (ref), status, addressSnapshot, items[ snapshot {menuItem, name, variantName, addons[{name, price}], unitPrice, quantity, lineTotal} ], pricing {subtotal, discount, deliveryFee, packagingFee, platformFee, taxes, total}, cashToCollect (integer paise, = pricing.total), cashCollectedAt (date, set on delivery), coupon (ref), couponCode, instructions, deliveryOtp, prepTimeMin, timeline[ {status, by, note, at} ], placedAt, acceptedAt, readyAt, pickedUpAt, deliveredAt, rejectedAt, rejectReason, cancelledAt, cancelledBy, cancelReason, payoutId (ref payouts, set when included in a restaurant payout) |
-| riderprofiles | user (ref, unique), vehicleType [bike, scooter, cycle, car], vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], rejectReason, kycDocs[ {type, number, publicId, format, verified} ], isOnline, location Point (2dsphere), lastSeenAt, cashInHand (integer paise), bank {holderName, accountNoEncrypted, ifsc, upiId} |
+| riderprofiles | user (ref, unique), vehicleType [bike, scooter, cycle, car], vehicleNo, licenseNo, kycStatus [pending, approved, rejected, blocked], rejectReason, kycDocs[ {type, number, publicId, format, verified} ], isOnline, location Point (2dsphere), lastSeenAt, ratingSum, ratingAvg, ratingCount, cashInHand (integer paise), bank {holderName, accountNoEncrypted, ifsc, upiId} |
 | deliveries | order (ref, unique), rider (ref), status [searching, assigned, reached_restaurant, picked_up, delivered, cancelled], offers[ {rider, offeredAt, expiresAt, response [pending, accepted, declined, expired]} ], searchStartedAt, reassignedAt (last admin restart), assignedAt, reachedRestaurantAt, pickedUpAt, deliveredAt, cancelledAt, alertedAt, distanceKm, earning (integer paise), payoutId (ref payouts, set when included in a rider payout) |
 | coupons | code (unique), type [percent, flat], value, maxDiscount, minOrder, validFrom, validTo, usageLimit, perUserLimit, restaurant (nullable), isActive |
 | banners | title, imageUrl, linkType [none, restaurant, coupon], linkTarget (restaurant id or coupon code), startsAt, endsAt, isActive, sortOrder |
 | riderdeposits | rider (ref users), amount (integer paise), reference, note, recordedBy (ref users), at |
-| reviews | order (ref, unique), customer, restaurant, restaurantRating, riderRating, comment, restaurantReply |
-| notifications | user (ref), title, body, data, isRead |
+| reviews | order (ref, unique), customer, restaurant, rider (ref users, snapshot), restaurantRating, riderRating, comment, restaurantReply, restaurantReplyAt, isHidden, hiddenAt, hiddenBy |
+| notifications | user (ref), type, title, body, data { orderId, restaurantId }, isRead, createdAt (TTL index deletes after 30 days) |
 | payouts | partyType [restaurant, rider], party (ref), periodStart, periodEnd, gross, commission, taxes, net, status [pending, paid], reference, note, ordersCount, paidAt, createdBy |
 | settings | key (unique), value (mixed). Section 9 lists the numeric settings editable through the admin API. |
 | auditlogs | admin (ref users), action (e.g. settings.update), targetType, targetId (string ID, or platform for settings), details, at, timestamps. Sorted by at then _id descending. |
@@ -292,6 +292,8 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 
 - restaurants: location: 2dsphere, and (status, isOpen). riderprofiles: location: 2dsphere, and (isOnline, kycStatus).
 - orders: (createdAt desc, _id desc), (customer, createdAt desc), (restaurant, status, createdAt), (rider, status). users: phone unique. menuitems: (restaurant, category).
+- reviews: order unique, (restaurant, isHidden, createdAt desc), (customer, createdAt desc), (rider, createdAt desc).
+- notifications: (user, isRead, createdAt desc) and a TTL index on createdAt (30 days).
 - otps and refreshtokens: TTL index on expiresAt.
 
 
@@ -372,6 +374,7 @@ PUT /admin/settings accepts a nonempty subset of these keys. GET returns their e
 | platformFee, deliveryFeeBase, deliveryFeePerExtraKm, riderBasePay, riderPerKm | 0 to 100,000 paise each |
 | acceptTimeoutMin, riderAlertMin | 1 to 120 whole minutes |
 | riderOfferTimeoutSec | 1 to 600 whole seconds |
+| reviewWindowDays | 1 to 90 whole days (how long a customer can rate a delivered order) |
 
 Dashboard range metrics use order creation time and current order status. GMV sums delivered totals and average order value divides GMV by delivered count, rounded to whole paise (zero for no deliveries). Date-only bounds include the whole India Standard Time day. An omitted bound is open. Orders today and seven daily buckets always end on the current IST day. Active restaurants are approved, including those currently closed. Rider and restaurant counts reflect current state.
 
@@ -416,8 +419,9 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET / PATCH | /users/me | Any | Get and update profile, FCM token |
 | CRUD | /users/me/addresses | C | Manage saved addresses |
 | GET | /restaurants?lat&lng&q&cuisine&veg&sort&page | C | Nearby restaurants with filters |
-| GET | /restaurants/:id | C | Restaurant details |
+| GET | /restaurants/:id | C | Restaurant details (isFavorite included when logged in) |
 | GET | /restaurants/:id/menu | C | Categories and items with variants and add-ons |
+| GET | /restaurants/:id/reviews?page&limit | Public | Public reviews, newest first, hidden excluded, masked customer names |
 | GET | /search?q&lat&lng&type | C | Search restaurants and dishes (type: all / restaurants / dishes) |
 | POST | /restaurant-portal/register | R | Create restaurant (PENDING) |
 | POST | /restaurant-portal/documents | R | Upload and attach documents |
@@ -429,7 +433,8 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /restaurant-portal/orders/:id | R | Own order details |
 | POST | /restaurant-portal/orders/:id/accept / reject / preparing / ready | R | Order actions (accept takes prepTimeMin, reject takes reason) |
 | GET | /restaurant-portal/earnings | R | Sales, commission, payouts |
-| POST | /restaurant-portal/reviews/:id/reply | R | Reply to review |
+| GET | /restaurant-portal/reviews | R | Own reviews with average and count |
+| POST | /restaurant-portal/reviews/:id/reply | R | Reply to review (editable, own restaurant only) |
 | GET / POST / PATCH / DELETE | /cart | C | View, add, update, clear cart |
 | POST | /coupons/validate | C | Validate coupon against cart |
 | POST | /orders/quote | C | Server-calculated bill breakdown |
@@ -437,9 +442,16 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /orders and /orders/:id | C | History and details with timeline |
 | POST | /orders/:id/cancel | C | Cancel (rules in Section 9) |
 | POST | /dev/orders/:id/advance | DEV | Simulate READY -> PICKED_UP -> DELIVERED (blocked in production) |
-| POST | /orders/:id/review | C | Submit ratings |
+| POST | /orders/:id/review | C | Submit ratings (delivered order, once, within reviewWindowDays) |
+| POST | /orders/:id/reorder | C | Rebuild the cart from an old order at current menu prices (replace=true to swap restaurants) |
+| GET | /orders/:id/invoice | C / R / A | Structured invoice for a delivered order (owning customer, that restaurant owner or admin) |
 | GET | /orders/:id/track | C | Status and rider live location |
-| POST / DELETE | /favorites/:restaurantId | C | Toggle favourite |
+| GET | /favorites?lat&lng | C | Saved restaurants that are still approved |
+| POST / DELETE | /favorites/:restaurantId | C | Toggle favourite (idempotent) |
+| GET | /notifications?page&unread | Any | Own notifications, newest first (auto-deleted after 30 days) |
+| GET | /notifications/unread-count | Any | Unread badge count |
+| PATCH | /notifications/:id/read | Any | Mark one of my notifications read |
+| POST | /notifications/read-all | Any | Mark all my notifications read |
 | POST | /rider/register and /rider/kyc | D | Rider signup and private KYC documents (resubmit allowed) |
 | GET | /rider/me | D | Own profile and KYC status |
 | PATCH | /rider/status | D | Go online / offline (approved riders only) |
@@ -462,6 +474,8 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | POST | /admin/payouts/generate | A | One pending payout per restaurant or rider for delivered orders/deliveries in the period. Safe to repeat. |
 | GET / PATCH | /admin/payouts, /admin/payouts/:id and /admin/payouts/:id/mark-paid | A | Filters partyType, status, party, period range; ?format=csv. Detail lists included orders. Mark-paid sets reference, note and paidAt once. |
 | GET | /admin/reports/sales, /admin/reports/cancellations, /admin/reports/riders | A | Sales by day or restaurant, cancellations by reason and by who, rider deliveries/earnings/cash. All accept ?format=csv. |
+| GET | /admin/reviews?restaurant&rating&hidden&page&limit | A | Review moderation list |
+| PATCH | /admin/reviews/:id/hide, /admin/reviews/:id/unhide | A | Hide/restore a review; adjusts rating aggregates and writes an audit entry |
 
 
 ## Realtime (Socket.IO) events
@@ -479,6 +493,7 @@ The Socket.IO server runs on the same HTTP server as the API. Every connection m
 | rider:delivery-assigned | server to rider room | { deliveryId, orderId } after accepting an offer |
 | rider:location | rider to server | { lat, lng, heading } - updates the rider profile and is forwarded to the order customer |
 | order:rider-location | server to the order customer | { orderId, lat, lng, heading, at } - only for that order's customer |
+| notification:new | server to user:{userId} | { id, type, title, body, data, isRead, createdAt } - updates the in-app bell badge |
 | admin:rider-alert | server to admin room | { orderId, deliveryId, at } when no rider was found for riderAlertMin |
 
 

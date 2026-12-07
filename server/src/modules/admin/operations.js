@@ -10,6 +10,7 @@ import { serializeRestaurant } from '../restaurants/service.js';
 import { Setting } from '../settings/model.js';
 import { getSettings } from '../settings/service.js';
 import { getIO, emitOrderStatus, emitOrderCancelled } from '../../realtime/socket.js';
+import { createNotification } from '../notifications/service.js';
 import { settingsLimits } from './filters.js';
 
 export const readSettings = () => getSettings(Object.keys(settingsLimits));
@@ -47,7 +48,7 @@ export async function changeRestaurant(id, commissionPct) {
 }
 
 async function findOrder(id) {
-  const order = await Order.findById(id).populate('restaurant', 'name phone address location');
+  const order = await Order.findById(id).populate('restaurant', 'name phone address location owner');
   if (!order) throw new ApiError(404, 'ORDER_NOT_FOUND', 'Order not found.');
   return order;
 }
@@ -67,6 +68,30 @@ export async function cancel(id, reason) {
   order.rider = null;
   await order.save();
   await cancelDeliveryForOrder(id);
+
+  await createNotification(order.customer, {
+    type: 'order_cancelled',
+    title: 'Order cancelled by Eatly',
+    body: `Your order ${order.orderNo} was cancelled. Reason: ${reason}`,
+    data: { orderId: order._id, restaurantId: order.restaurant?._id },
+  });
+  if (order.restaurant?.owner) {
+    await createNotification(order.restaurant.owner, {
+      type: 'order_cancelled',
+      title: 'Order cancelled',
+      body: `Order ${order.orderNo} was cancelled by Eatly support.`,
+      data: { orderId: order._id, restaurantId: order.restaurant._id },
+    });
+  }
+  for (const rider of [...new Set(riders.map(String))]) {
+    await createNotification(rider, {
+      type: 'delivery_cancelled',
+      title: 'Delivery cancelled',
+      body: `Order ${order.orderNo} was cancelled. You are free for another delivery.`,
+      data: { orderId: order._id, restaurantId: order.restaurant?._id },
+    });
+  }
+
   return { data: serializeOrder(order, { detail: true }), afterCommit: () => {
     emitOrderStatus(order, order.status);
     emitOrderCancelled(order, reason, order.cancelledAt, riders);
@@ -99,6 +124,14 @@ export async function reassignOrder(id, riderId) {
   order.timeline.push({ status: order.status, by: 'admin', note: 'Restarted rider assignment' });
   await order.save();
   const offer = await assignNearestRider(delivery._id, new Date(), preferred?.user, previous);
+  for (const rider of [...new Set(previous.map(String))]) {
+    await createNotification(rider, {
+      type: 'delivery_reassigned',
+      title: 'Delivery reassigned',
+      body: `Order ${order.orderNo} was reassigned to another delivery partner.`,
+      data: { orderId: order._id, restaurantId: order.restaurant?._id },
+    });
+  }
   return { data: { deliveryId: delivery._id, offer }, afterCommit: () => {
     emitOrderStatus(order, order.status);
     for (const rider of previous) getIO()?.to('user:' + rider).emit('rider:assignment-ended', { orderId: id, deliveryId: delivery._id });

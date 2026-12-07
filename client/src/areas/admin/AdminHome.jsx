@@ -20,6 +20,8 @@ const STATUS_TONE = {
 
 export default function AdminHome() {
   const [status, setStatus] = useState('pending');
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
   const [restaurants, setRestaurants] = useState([]);
   const [meta, setMeta] = useState({ page: 1, pages: 1, total: 0 });
   const [page, setPage] = useState(1);
@@ -30,7 +32,7 @@ export default function AdminHome() {
     let active = true;
     setLoading(true);
     setError('');
-    listRestaurants({ status, page, limit: 10 })
+    listRestaurants({ status, page, limit: 10, q: q || undefined })
       .then((res) => {
         if (!active) return;
         setRestaurants(res.data);
@@ -41,7 +43,7 @@ export default function AdminHome() {
     return () => {
       active = false;
     };
-  }, [status, page]);
+  }, [status, page, q]);
 
   function changeTab(value) {
     setStatus(value);
@@ -50,12 +52,42 @@ export default function AdminHome() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Restaurants</h1>
-        <p className="text-sm text-gray-500">Review registrations and manage approved or suspended outlets.</p>
-        <Link to="/admin/riders" className="mt-2 inline-block text-sm font-semibold text-eatly">
-          Delivery partners →
-        </Link>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Restaurants</h1>
+          <p className="text-sm text-gray-500">Review registrations and manage approved or suspended outlets.</p>
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setPage(1);
+            setQ(search.trim());
+          }}
+          className="flex gap-2"
+        >
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by name"
+            className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+          />
+          <button type="submit" className="rounded-lg bg-eatly px-3 py-2 text-sm font-bold text-white">
+            Search
+          </button>
+          {q ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setQ('');
+                setPage(1);
+              }}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-600"
+            >
+              Clear
+            </button>
+          ) : null}
+        </form>
       </div>
 
       <div className="flex flex-wrap gap-2">

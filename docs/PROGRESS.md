@@ -8,8 +8,8 @@ of its work. See `docs/EATLY_MASTER_REFERENCE.md` (Section 14) for the format.
 ```
 [x] Phase 0  Setup          [x] Phase 5  Order flow
 [x] Phase 1  Auth & users   [x] Phase 6  Delivery
-[x] Phase 2  Restaurant     [ ] Phase 7  Admin panel
-[x] Phase 3  Discovery      [ ] Phase 8  Engagement
+[x] Phase 2  Restaurant     [x] Phase 7  Admin panel
+[x] Phase 3  Discovery      [x] Phase 8  Engagement
 [x] Phase 4  Cart/payments  [ ] Phase 9  Launch
 ```
 
@@ -665,6 +665,116 @@ npm test                  # 123 tests
 
 NEXT STEP: Phase 7 Part C when requested (admin client screens).
 
+## Session 13 - 2026-12-06 - opencode / SubQ Savant 1.4
+
+Phase 7, Part C of 3 (client admin area at /admin). Phase 8 not started. The repo matched the log: Part A (Codex) and Part B were in place; all admin endpoints used by the UI are the real ones from Parts A and B.
+
+Done (client):
+- **Admin layout** `src/areas/admin/AdminLayout.jsx`: sidebar on laptops (Dashboard, Orders, Restaurants, Riders, Customers, Coupons, Banners, Payouts & cash, Reports, Settings, Audit log) that becomes a ☰ menu on phones, with logout and a link back to the customer app. `/admin` now redirects to `/admin/dashboard`.
+- **Shared admin UI** `src/components/admin/AdminUI.jsx`: PageHeader, Card, Tabs, Pagination, Badge, Field, AsyncSection (loading/error/empty), ConfirmDialog, rupee/paise helpers and date helpers. API helpers in `src/api/admin.js`; settings groups in `src/lib/adminConstants.js`; one `useLogout` hook shared by the app and admin headers.
+- **Screens**: Dashboard (KPI cards, orders by status, 7-day CSS bar chart, date range, alert cards for pending restaurants/riders and orders without a rider, live via socket), Orders (filters + search + table, live refresh) and Order detail (timeline, Cancel with reason, Reassign rider - both behind confirm dialogs), Restaurants (search + status tabs; review page now also edits commission and unsuspends), Riders (existing pages), Customers (search, block/unblock with confirm), Coupons (list, create/edit, activate/deactivate, delete with deactivate-if-used), Banners (list, create/edit, image upload with preview, activate/deactivate, delete), Payouts & cash (generate for a date range, filter list, CSV, detail with included orders and mark-paid, rider cash ledger with deposit form), Reports (sales by day/restaurant, cancellations, riders, CSV), Settings (grouped form with units, rupees to paise, diff of what changed), Audit log (filters + table).
+- Admin screens are lazy-loaded, so the customer app bundle stays small (main chunk 472 kB; Leaflet separate).
+
+Server (small additions only):
+- `src/modules/admin/reporting.js` - the dashboard now returns `ordersWaitingForRider` and `riderAlertMin` (the alert card needs them), and audit logs populate the admin's name/phone for the table. No route changed.
+- `tests/helpers/phase4.js` and `tests/discovery.test.js` - the restaurant fixture hours are now always open (00:00-00:00). The old 09:00-23:00 window made order tests fail after 11 pm - a time-of-day flake, not a product bug.
+
+Verification:
+- `npm run build` (client) passes.
+- `npm test` (server): **123 tests passing (12 suites)**.
+- `npm run seed:reset` then `npm run seed:demo-orders` were run on the dev database; a live smoke test confirmed every admin page's endpoint returns data (dashboard 40 orders, GMV, 7-day series with 6 days of sales, orders/restaurants/riders/customers/coupons, rider cash ledger, payouts list + CSV, all three reports + CSV, settings, audit log, home feed). Demo orders now keep their historical `createdAt` so the dashboard and sales report really show the last 7 days.
+- **Browser walkthrough done by the AI**: headless Microsoft Edge (DevTools protocol, no new packages) opened every admin page logged in as the admin - all 15 routes rendered real data, no JavaScript exceptions, and the 390 px phone layout showed the ☰ menu opening the sidebar. Test script removed afterwards.
+
+In progress: nothing half-done.
+
+Assumptions:
+- Rupee inputs are converted to integer paise on the client only as formatting (`Math.round(rupees * 100)`); all prices and totals still come from the server.
+- Banner images use the existing `POST /uploads/image`; the form stores the returned URL.
+- The cash ledger and payout detail pages read from the existing Part B endpoints - no server changes needed.
+
+Known limits:
+- There is no admin UI for zones (not implemented on the server either).
+- Payouts cannot be undone after "mark as paid".
+- The admin socket dot refreshes lists but an overdue "no rider" alert only re-checks on the next dashboard load or socket event.
+
+How to run:
+```
+# Terminal 1
+cd server
+npm run seed:reset
+npm run seed:demo-orders
+npm run dev
+
+# Terminal 2
+cd client
+npm run dev
+```
+Then open http://localhost:5173, log in with `9000000001` and OTP `123456`, and open /admin. `npm run build` and `npm test` for checks.
+
+NEXT STEP:
+- Begin **Phase 8 (Engagement)**: reviews and ratings, favourites, reorder, web push notifications and invoices. Do NOT start Phase 9.
+
+## Session 14 - 2026-12-07 - opencode / SubQ Savant 1.4
+
+Phase 8 (engagement) done on server and client: reviews and ratings, favourites, reorder, in-app notifications and invoices. Cash on delivery only; no payment code touched. Phase 9 was not started.
+
+Done (server):
+- **Reviews** `server/src/modules/reviews/` - `model.js` (order unique, customer, restaurant, rider snapshot, restaurantRating, riderRating, comment, restaurantReply + at, isHidden/hiddenAt/hiddenBy), `rating.js` (atomic `$inc` + pipeline that derives ratingAvg = round(sum/count, 1), race-safe), `service.js`, `controller.js`, `schema.js`, `routes.js`, `portal.routes.js`.
+  - `POST /api/v1/orders/:orderId/review` (customer, own DELIVERED order, once, within `reviewWindowDays`, rider rating only when a rider delivered, comment trimmed/stripped of HTML).
+  - `GET /api/v1/restaurants/:restaurantId/reviews` (public, paginated, newest first, hidden excluded, masked "First L." names, reply included).
+  - `GET /restaurant-portal/reviews` and `POST /restaurant-portal/reviews/:id/reply` (own restaurant, reply max 300 and editable).
+  - `GET /admin/reviews` (filters restaurant, rating, hidden) and `PATCH /admin/reviews/:id/hide|unhide` (audited; averages adjusted).
+- **Ratings** - `Restaurant` gained `ratingSum`; `RiderProfile` gained `ratingSum/ratingAvg/ratingCount`. `/rider/me` and the admin rider review expose the rider average and count. Seeded restaurants now keep `ratingSum` consistent with their demo average.
+- **Favourites** `server/src/modules/favorites/` - `GET /favorites?lat&lng` (approved only, nearby-list shape with distance/ETA), `POST`/`DELETE /favorites/:restaurantId` ($addToSet/$pull, idempotent). `optionalAuthenticate` middleware makes `GET /restaurants` and `GET /restaurants/:id` return `isFavorite` for logged-in callers while staying public.
+- **Reorder** `server/src/modules/orders/reorder.service.js` - `POST /orders/:id/reorder`: rebuilds the cart from the order using current menu data, skips deleted/unavailable items, drops gone variants/add-ons, reports `skippedItems`, `changedPrices`, `restaurantClosed`, and enforces the one-restaurant cart rule unless `replace=true`.
+- **Notifications** `server/src/modules/notifications/` - model with a 30-day TTL index on createdAt, `createNotification` (saves + emits `notification:new` to `user:{id}` + no-op `sendPush` placeholder), routes for list/unread count/mark read/read all. Hooks were added to order placement, accept/reject/prepare/ready, rider assignment, pickup, delivery, customer/admin cancellation, reassignment, rider alerts and new restaurant/rider approvals.
+- **Invoice** `server/src/modules/orders/invoice.service.js` + `invoice.routes.js` - `GET /orders/:id/invoice` for the owning customer, that restaurant owner or an admin, only when DELIVERED. Returns invoice number, dates, restaurant name/address/verified FSSAI number, customer name and delivery address, items, full pricing and "Cash on delivery". No bank details or private document URLs.
+- **Settings** - `reviewWindowDays` default 7, editable via `PUT /admin/settings` (1-90).
+- **Seed** - `npm run seed:demo-orders` now also creates mixed-rating reviews (some with replies) through the same rating helper, favourites for the demo customer and demo notifications; re-runs reverse the old rating contributions first.
+- **Swagger** - v0.11.0 with Reviews, Favourites, Notifications and Invoices tags and every new path (admin paths in `adminSwagger.js`).
+- **Tests** - new `server/tests/engagement.test.js` (16 tests). Full suite: **139 tests passing (13 suites)**.
+
+Done (client):
+- `api/engagement.js`; portal review calls in `api/restaurant.js`; admin review calls in `api/admin.js`.
+- Shared components: `Stars.jsx` (display + picker), `FavoriteButton.jsx` (optimistic with rollback, sends guests to login and back), `NotificationBell.jsx` (unread badge, live `notification:new`, refresh on reconnect), `ReviewSheet.jsx` (star pickers, 500-char counter, thanks state), `ReorderButton.jsx` (warning dialog, replace-cart dialog), `RestaurantReviewsSection.jsx` (infinite load-more).
+- Customer: rating prompt/invoice link/reorder on the order detail page, reorder on the orders list, rating summary + reviews on the restaurant page, hearts on cards and the restaurant page, `FavoritesPage` (linked from Profile), `InvoicePage` with print CSS and a Print / Save as PDF button.
+- Restaurant: `RestaurantReviews` page (average, list, editable public replies) linked from the dashboard.
+- Rider: average rating shown on the dashboard.
+- Admin: `AdminReviews` moderation page (restaurant/rating/hidden filters, confirm dialogs) added to the sidebar and routes.
+- Notifications: one page for every role at `/notifications`, `/restaurant/notifications`, `/rider/notifications` and `/admin/notifications`, with the bell in the customer shell, the shared header and the admin layout.
+- `npm run build` succeeds.
+
+In progress: nothing half-done.
+
+Assumptions:
+- A review stays visible unless an admin hides it. Hiding removes its rating from the average; unhiding adds it back.
+- `reviewWindowDays` counts 24-hour days from `deliveredAt`.
+- `invoiceNo` is `INV-` plus the order number. Only a **verified** FSSAI document number is printed.
+- Reorder is allowed for DELIVERED, CANCELLED and REJECTED orders (the statuses the client shows it for).
+- Notifications expire through the TTL index on `createdAt` (30 days); the index runs in the background of MongoDB.
+- Push (FCM) is intentionally a no-op placeholder; the bell works over Socket.IO.
+
+Known limits:
+- A notification's `data` currently carries only an order id and a restaurant id.
+- No review photos (the schema has no photo field).
+- The browser walkthrough of the new screens still needs the owner (the AI verified the build and the API tests).
+
+How to run:
+```
+cd server
+npm run seed:reset
+npm run seed:demo-orders
+npm run dev
+npm test            # 139 tests
+
+cd client
+npm run dev         # http://localhost:5173
+npm run build
+```
+
+NEXT STEP:
+- Manual walkthrough of Phase 8 (rate a delivered order, hearts, reorder, bell, invoice, replies, admin hide/unhide), then Phase 9 when the owner asks. Do not start Phase 9 in this session.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -682,3 +792,5 @@ NEXT STEP: Phase 7 Part C when requested (admin client screens).
 | 10 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed "rider gets no order": the rider's GPS was 18.1 km from the nearest restaurant (5 km search radius). Demo restaurants moved to the Parul University area in the seed (applied), default map centre updated, going online refreshes lastSeenAt when a position is known. 106 tests passing. | Phase 7: Admin panel |
 | 11 | 6 Dec 2026 | Codex | Phase 7 Part A server core, audited writes, order control, user blocking, settings, dashboard and Swagger. 115 tests passed. | Phase 7 Part B |
 | 12 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 7 Part B server: admin coupon CRUD (deactivate-if-used), banners + home feed, rider cash deposits and ledger, idempotent restaurant/rider payouts with payoutId, CSV reports (sales, cancellations, riders, payouts), audit entries, Swagger v0.10.0, seed:demo-orders, 8 new tests (123 total). | Phase 7 Part C (admin client screens) |
+| 13 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 7 Part C done: admin layout with sidebar/mobile menu, Dashboard (KPIs, bar chart, alerts, live), Orders + detail (cancel/reassign with confirms), Restaurants (search/commission/unsuspend), Customers, Coupons, Banners (upload + preview), Payouts & cash (generate, CSV, mark paid, rider deposits), Reports (+CSV), Settings (units + change summary), Audit log. Small server additions (dashboard no-rider count, audit admin names, always-open test fixture hours). Client builds; 123 server tests pass. | Phase 8: Engagement |
+| 14 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 8 done: reviews with atomic rating aggregates, public/portal/admin review APIs + replies + audited hide/unhide, favourites with isFavorite flags, reorder with warnings and cart replacement, 30-day notifications over Socket.IO, structured COD invoices, seed demo reviews/favourites/notifications, Swagger v0.11.0, 16 new tests (139 total); client rating sheet, review lists, hearts, favourites page, reorder dialogs, notification bell + pages, printable invoice, restaurant replies page, rider rating, admin moderation. | Phase 9 when requested |

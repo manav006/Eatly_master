@@ -30,7 +30,7 @@ export const settingsLimits = {
   platformFee: [0, 100000], deliveryFeeBase: [0, 100000], deliveryFeeBaseKm: [0, 100],
   deliveryFeePerExtraKm: [0, 100000], acceptTimeoutMin: [1, 120], riderOfferTimeoutSec: [1, 600],
   riderSearchRadiusKm: [0.1, 100], riderAlertMin: [1, 120], riderBasePay: [0, 100000],
-  riderPerKm: [0, 100000],
+  riderPerKm: [0, 100000], reviewWindowDays: [1, 90],
 };
 export const fractional = ['serviceRadiusKm', 'deliveryFeeBaseKm', 'riderSearchRadiusKm', 'defaultCommissionPct'];
 export const settingsBody = z.object(Object.fromEntries(Object.entries(settingsLimits).map(([key, [min, max]]) => {

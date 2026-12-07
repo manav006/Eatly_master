@@ -36,6 +36,9 @@ const riderProfileSchema = new mongoose.Schema(
       coordinates: { type: [Number], default: [0, 0] },
     },
     lastSeenAt: { type: Date, default: null },
+    ratingSum: { type: Number, min: 0, default: 0 },
+    ratingAvg: { type: Number, min: 0, max: 5, default: 0 },
+    ratingCount: { type: Number, min: 0, default: 0 },
     cashInHand: { type: Number, default: 0, min: 0 },
     bank: {
       holderName: { type: String, default: '' },

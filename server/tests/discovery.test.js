@@ -26,8 +26,9 @@ async function makeOwner() {
 }
 
 function dayHours(overrides = {}) {
+  // Always open: open === close means 24 hours, so tests never depend on the clock.
   return ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(
-    (day) => ({ day, open: '09:00', close: '23:00', isClosed: false, ...overrides })
+    (day) => ({ day, open: '00:00', close: '00:00', isClosed: false, ...overrides })
   );
 }
 

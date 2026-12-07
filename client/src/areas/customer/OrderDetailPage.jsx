@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { cancelOrderApi, devAdvanceOrder, fetchOrder } from '../../api/cart.js';
 import {
@@ -12,6 +12,9 @@ import { apiErrorMessage } from '../../lib/apiError.js';
 import { useOrderRoom, useSocketEvent, useSocketStatus } from '../../lib/socket.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { ErrorState } from '../../components/States.jsx';
+import { Stars } from '../../components/Stars.jsx';
+import ReviewSheet from '../../components/ReviewSheet.jsx';
+import ReorderButton from '../../components/ReorderButton.jsx';
 
 const TrackingMap = lazy(() => import('../../components/TrackingMap.jsx'));
 
@@ -90,6 +93,7 @@ export default function OrderDetailPage() {
   const queryClient = useQueryClient();
   const [error, setError] = useState('');
   const [riderPosition, setRiderPosition] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const orderQuery = useQuery({
     queryKey: ['order', orderId],
@@ -395,6 +399,51 @@ export default function OrderDetailPage() {
         </button>
       ) : null}
 
+      {order.status === 'DELIVERED' ? (
+        <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">Your rating</h2>
+            <Link
+              to={`/orders/${orderId}/invoice`}
+              className="rounded-lg border border-eatly px-3 py-1.5 text-xs font-bold text-eatly"
+            >
+              View invoice
+            </Link>
+          </div>
+          {order.review ? (
+            <div className="mt-2">
+              <p className="text-sm font-semibold text-green-700">Thanks for rating</p>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                <span className="text-xs text-gray-500">
+                  Food <Stars value={order.review.restaurantRating} className="text-sm" />
+                </span>
+                {order.review.riderRating ? (
+                  <span className="text-xs text-gray-500">
+                    Delivery <Stars value={order.review.riderRating} className="text-sm" />
+                  </span>
+                ) : null}
+              </div>
+              {order.review.comment ? (
+                <p className="mt-1 text-sm text-gray-600">{order.review.comment}</p>
+              ) : null}
+            </div>
+          ) : order.reviewWindowOpen ? (
+            <button
+              onClick={() => setReviewOpen(true)}
+              className="mt-2 w-full rounded-xl bg-eatly px-4 py-3 text-sm font-bold text-white"
+            >
+              Rate your order
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {['DELIVERED', 'CANCELLED', 'REJECTED'].includes(order.status) ? (
+        <div className="mt-4">
+          <ReorderButton orderId={orderId} className="w-full rounded-xl border border-eatly px-4 py-3 text-sm font-bold text-eatly disabled:opacity-60" />
+        </div>
+      ) : null}
+
       {canCancel ? (
         <button
           onClick={handleCancel}
@@ -404,6 +453,8 @@ export default function OrderDetailPage() {
           {cancelMutation.isPending ? 'Cancelling…' : 'Cancel order'}
         </button>
       ) : null}
+
+      <ReviewSheet order={order} open={reviewOpen} onClose={() => setReviewOpen(false)} />
     </div>
   );
 }

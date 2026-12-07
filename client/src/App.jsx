@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppRoutes from './routes.jsx';
 import CustomerShell from './components/CustomerShell.jsx';
+import NotificationBell from './components/NotificationBell.jsx';
 import { useAuthStore } from './store/authStore.js';
-import { disconnectSocket } from './lib/socket.js';
 import { getMe } from './api/users.js';
-import { logout as logoutApi } from './api/auth.js';
+import { useLogout } from './lib/useLogout.js';
 import { areaPathForRole } from './lib/constants.js';
 
 const queryClient = new QueryClient({
@@ -22,15 +22,15 @@ const AREAS = [
   { to: '/admin', label: 'Admin' },
 ];
 
-const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses'];
+const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses', '/favorites', '/notifications'];
 
 function isCustomerPath(pathname) {
   return CUSTOMER_PATHS.some((path) => (path === '/' ? pathname === '/' : pathname.startsWith(path)));
 }
 
 function AppInner() {
-  const { user, accessToken, refreshToken, setUser, clearSession } = useAuthStore();
-  const navigate = useNavigate();
+  const { user, accessToken, setUser } = useAuthStore();
+  const logout = useLogout();
   const { pathname } = useLocation();
 
   useEffect(() => {
@@ -40,23 +40,17 @@ function AppInner() {
       .catch(() => {});
   }, [accessToken, setUser]);
 
-  async function handleLogout() {
-    try {
-      await logoutApi(refreshToken);
-    } catch {
-      clearSession();
-    }
-    clearSession();
-    disconnectSocket();
-    navigate('/login', { replace: true });
-  }
-
   if (isCustomerPath(pathname)) {
     return (
       <CustomerShell>
         <AppRoutes />
       </CustomerShell>
     );
+  }
+
+  // The admin area brings its own layout (sidebar, menu, logout).
+  if (pathname.startsWith('/admin')) {
+    return <AppRoutes />;
   }
 
   return (
@@ -80,11 +74,12 @@ function AppInner() {
 
             {user ? (
               <div className="flex items-center gap-2">
+                <NotificationBell />
                 <Link to="/profile" className="rounded-full bg-white/15 px-3 py-1 hover:bg-white/25">
                   {user.name || 'Profile'}
                 </Link>
                 <button
-                  onClick={handleLogout}
+                  onClick={logout}
                   className="rounded-full bg-white px-3 py-1 font-semibold text-eatly hover:bg-gray-100"
                 >
                   Log out

@@ -6,6 +6,7 @@ import { getSetting } from '../settings/service.js';
 import { Restaurant } from './model.js';
 import { MenuCategory, MenuItem } from '../menu/model.js';
 import { Banner } from '../banners/model.js';
+import { User } from '../users/model.js';
 
 const AVG_TRAVEL_SPEED_KMH = 20;
 const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -110,6 +111,7 @@ export async function listNearbyRestaurants({
   sort,
   page,
   limit,
+  user,
 }) {
   const extraMatch = {};
   if (q) {
@@ -132,6 +134,11 @@ export async function listNearbyRestaurants({
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const items = sorted.slice((page - 1) * limit, page * limit);
 
+  const favorites = await favoriteIdSet(user);
+  if (favorites) {
+    for (const item of items) item.isFavorite = favorites.has(String(item.id));
+  }
+
   return {
     items,
     meta: { page, limit, total, totalPages, serviceRadiusKm: radiusKm },
@@ -150,14 +157,25 @@ async function approvedRestaurantOr404(id) {
   return restaurant;
 }
 
-export async function getRestaurantDetails(id, { lat, lng } = {}) {
+export async function getRestaurantDetails(id, { lat, lng, user } = {}) {
   const restaurant = await approvedRestaurantOr404(id);
   const plain = restaurant.toObject();
   const distanceKm =
     lat !== undefined && lng !== undefined
       ? round1(haversineKm([lng, lat], plain.location.coordinates))
       : null;
-  return toRestaurantView(plain, { distanceKm });
+  const view = toRestaurantView(plain, { distanceKm });
+
+  const favorites = await favoriteIdSet(user);
+  if (favorites) view.isFavorite = favorites.has(String(view.id));
+  return view;
+}
+
+// null for guests, otherwise the set of restaurant ids the caller favourited.
+async function favoriteIdSet(user) {
+  if (!user) return null;
+  const doc = await User.findById(user._id).select('favorites').lean();
+  return new Set((doc?.favorites || []).map((id) => String(id)));
 }
 
 function toMenuItemView(item) {

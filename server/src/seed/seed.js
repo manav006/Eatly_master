@@ -218,6 +218,7 @@ async function seedRestaurants() {
           minOrder: 9900,
           ratingAvg: spec.ratingAvg,
           ratingCount: spec.ratingCount,
+          ratingSum: Math.round(spec.ratingAvg * spec.ratingCount),
           hours: WEEK_HOURS,
           documents: [
             { type: 'fssai', number: '12345678901234', fileUrl: '', verified: true },

@@ -7,6 +7,10 @@ import { MenuItem } from '../modules/menu/model.js';
 import { Order } from '../modules/orders/model.js';
 import { Delivery, RiderProfile } from '../modules/delivery/model.js';
 import { RiderDeposit } from '../modules/payouts/model.js';
+import { Review } from '../modules/reviews/model.js';
+import { applyReviewRatings } from '../modules/reviews/rating.js';
+import { Notification } from '../modules/notifications/model.js';
+import { createNotification } from '../modules/notifications/service.js';
 import { getSetting } from '../modules/settings/service.js';
 import { round1 } from '../utils/geo.js';
 
@@ -68,6 +72,12 @@ async function run() {
   const old = await Order.find({ orderNo: new RegExp(`^${DEMO_PREFIX}`) }).select('_id').lean();
   if (old.length) {
     const ids = old.map((order) => order._id);
+    // Reverse the rating contribution of the old demo reviews first, so
+    // restaurant/rider averages stay consistent across re-runs.
+    const oldReviews = await Review.find({ order: { $in: ids } });
+    for (const review of oldReviews) await applyReviewRatings(review, -1);
+    await Review.deleteMany({ order: { $in: ids } });
+    await Notification.deleteMany({ 'data.demo': true });
     await Delivery.deleteMany({ order: { $in: ids } });
     await Order.deleteMany({ _id: { $in: ids } });
     console.log(`[demo-orders] Removed ${ids.length} demo orders from the previous run.`);
@@ -126,7 +136,6 @@ async function run() {
     const readyAt = new Date(+placedAt + 25 * 60000);
     const finalAt = new Date(+placedAt + (40 + Math.floor(random() * 20)) * 60000);
     const rider = riders[index % riders.length];
-
     const order = await Order.create({
       orderNo: `${DEMO_PREFIX}${String(index + 1).padStart(2, '0')}`,
       customer: customer._id,
@@ -162,6 +171,11 @@ async function run() {
       cancelReason: status === 'CANCELLED' ? 'Changed my mind' : null,
     });
 
+    // Mongoose sets createdAt to "now" on insert; keep the historical time so
+    // the dashboard chart and sales report show the last 7 days. The native
+    // driver bypasses the timestamps plugin.
+    await Order.collection.updateOne({ _id: order._id }, { $set: { createdAt: placedAt } });
+
     if (status === 'DELIVERED') {
       const distanceKm = round1(1 + random() * 4);
       const earning = Math.round(basePay + perKm * distanceKm);
@@ -182,6 +196,85 @@ async function run() {
     }
   }
 
+  // Reviews for some delivered orders, applied through the same rating helper
+  // as real reviews so restaurant and rider averages stay consistent.
+  const comments = [
+    'Loved the food, arrived hot.',
+    'Good portions, but a little late.',
+    'Packaging was neat. Will order again.',
+    'Tasty! The rider was polite too.',
+    'Average experience this time.',
+    'Fresh food and quick delivery.',
+  ];
+  let reviewCount = 0;
+  for (let index = 0; index < createdDelivered.length; index += 1) {
+    if (index % 3 === 0) continue;
+    const order = createdDelivered[index];
+    const rating = 3 + (index % 3);
+    const review = await Review.create({
+      order: order._id,
+      customer: order.customer,
+      restaurant: order.restaurant,
+      rider: order.rider || null,
+      restaurantRating: rating,
+      riderRating: order.rider ? 3 + ((index + 1) % 3) : null,
+      comment: index % 4 === 0 ? '' : comments[index % comments.length],
+    });
+    await Review.collection.updateOne(
+      { _id: review._id },
+      { $set: { createdAt: new Date(+order.deliveredAt + 60 * 60 * 1000) } }
+    );
+    await applyReviewRatings(review, 1);
+    reviewCount += 1;
+
+    if (index < 2) {
+      review.restaurantReply = 'Thank you for the feedback - see you again soon!';
+      review.restaurantReplyAt = new Date(+order.deliveredAt + 2 * 60 * 60 * 1000);
+      await review.save();
+    }
+  }
+
+  // A couple of favourites for the demo customer.
+  if (customers[0] && restaurants.length) {
+    await User.updateOne(
+      { _id: customers[0]._id },
+      { $addToSet: { favorites: { $each: restaurants.slice(0, 2).map((restaurant) => restaurant._id) } } }
+    );
+  }
+
+  // Demo notifications (marked with data.demo so a re-run can clean them).
+  const sampleOrder = createdDelivered[0];
+  if (customers[0]) {
+    await createNotification(customers[0]._id, {
+      type: 'order_delivered',
+      title: 'Order delivered',
+      body: 'Your demo order was delivered. Rate it to help other customers.',
+      data: { orderId: sampleOrder?._id, restaurantId: sampleOrder?.restaurant, demo: true },
+    });
+    await createNotification(customers[0]._id, {
+      type: 'offer',
+      title: 'Rs 50 off this weekend',
+      body: 'Use code FLAT50 on your next order.',
+      data: { demo: true },
+    });
+  }
+  for (const restaurant of restaurants.slice(0, 2)) {
+    await createNotification(restaurant.owner, {
+      type: 'new_order',
+      title: 'New order received',
+      body: `A demo order arrived at ${restaurant.name}.`,
+      data: { restaurantId: restaurant._id, demo: true },
+    });
+  }
+  if (riders[0]?.user?._id) {
+    await createNotification(riders[0].user._id, {
+      type: 'delivery_assigned',
+      title: 'New delivery assigned',
+      body: 'A demo delivery is ready for you.',
+      data: { demo: true },
+    });
+  }
+
   // Keep cash in hand consistent with delivered orders minus deposits.
   for (const rider of riders) {
     const riderUserId = rider.user._id;
@@ -197,7 +290,7 @@ async function run() {
     await RiderProfile.updateOne({ _id: rider._id }, { $set: { cashInHand } });
   }
 
-  console.log(`[demo-orders] Created ${ORDER_COUNT} demo orders (${createdDelivered.length} delivered with riders).`);
+  console.log(`[demo-orders] Created ${ORDER_COUNT} demo orders (${createdDelivered.length} delivered with riders, ${reviewCount} reviews).`);
   console.log('[demo-orders] Riders:', riders.map((rider) => rider.user?.phone).join(', '));
   console.log('[demo-orders] Log in as the admin to see them:', admin?.phone || '(run npm run seed)');
   console.log('[demo-orders] OTP in development is 123456.');
