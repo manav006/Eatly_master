@@ -23,6 +23,11 @@ export default function CustomerShell({ children }) {
             )}
           </div>
         </div>
+        <div className="flex justify-center gap-4 border-t border-gray-100 px-4 py-1.5 text-xs font-semibold text-eatly print:hidden">
+          <Link to="/restaurant/register">Register your restaurant</Link>
+          <Link to="/rider/register">Become a delivery partner</Link>
+          <Link to="/demo">Demo accounts</Link>
+        </div>
       </header>
       <div className="mx-auto max-w-lg pb-20">
         {children}

@@ -25,7 +25,8 @@ const validProductionEnv = {
   JWT_SECRET: 'a'.repeat(40),
   JWT_REFRESH_SECRET: 'b'.repeat(40),
   CLIENT_URL: 'https://eatly.in',
-  OTP_CHANNEL: 'sms',
+  PHONE_OTP_MODE: 'sms',
+  EMAIL_OTP_MODE: 'off',
   MSG91_AUTH_KEY: 'msg91-key',
   MSG91_TEMPLATE_ID: 'template-id',
   CLOUDINARY_CLOUD_NAME: 'eatly',
@@ -91,28 +92,28 @@ describe('production config guard', () => {
     expect(errors.join('\n')).toMatch(/MSG91_AUTH_KEY/);
   });
 
-  test('refuses OTP_CHANNEL=fixed in production', () => {
+  test('refuses a fixed phone OTP in production', () => {
     const { ok, errors } = validateProductionEnv({
       ...validProductionEnv,
-      OTP_CHANNEL: 'fixed',
+      PHONE_OTP_MODE: 'fixed',
     });
     expect(ok).toBe(false);
-    expect(errors.join('\n')).toMatch(/OTP_CHANNEL/);
+    expect(errors.join('\n')).toMatch(/PHONE_OTP_MODE/);
   });
 
-  test('refuses the email channel without SMTP settings and accepts it with them', () => {
+  test('refuses the email mode without SMTP settings and accepts it with them', () => {
     const missing = validateProductionEnv({
       ...validProductionEnv,
-      OTP_CHANNEL: 'email',
-      MSG91_AUTH_KEY: '',
-      MSG91_TEMPLATE_ID: '',
+      PHONE_OTP_MODE: 'off',
+      EMAIL_OTP_MODE: 'smtp',
     });
     expect(missing.ok).toBe(false);
     expect(missing.errors.join('\n')).toMatch(/SMTP_HOST/);
 
     const complete = validateProductionEnv({
       ...validProductionEnv,
-      OTP_CHANNEL: 'email',
+      PHONE_OTP_MODE: 'off',
+      EMAIL_OTP_MODE: 'smtp',
       MSG91_AUTH_KEY: '',
       MSG91_TEMPLATE_ID: '',
       SMTP_HOST: 'smtp.gmail.com',

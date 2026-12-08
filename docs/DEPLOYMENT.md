@@ -65,9 +65,11 @@ to start** when any of these is wrong:
 - `MONGODB_URI` is missing
 - `JWT_SECRET` or `JWT_REFRESH_SECRET` is shorter than 32 characters (or they are equal)
 - `CLIENT_URL` is missing, not a URL, or points at localhost
-- `DEV_FIXED_OTP` is set (even to `123456`)
-- `OTP_CHANNEL` is `fixed` (or unset) - it must be `sms` or `email`
-- the keys for the chosen channel are missing: `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID` for `sms`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` for `email`
+- `DEV_FIXED_OTP` is set (even to `123456`), unless `DEMO_MODE=true`
+- `PHONE_OTP_MODE` is `fixed` (or unset) - it must be `sms`, `off`, or a demo database (see below)
+- `OTP_CHANNEL` is still set - it was removed; use `PHONE_OTP_MODE` + `EMAIL_OTP_MODE` (startup fails with a clear message)
+- the keys for an enabled mode are missing: `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID` for `PHONE_OTP_MODE=sms`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` for `EMAIL_OTP_MODE=smtp`
+- both login modes are `off`, or `PHONE_OTP_MODE=fixed` without the demo exception (`DEMO_MODE=true` **and** the `MONGODB_URI` database name equals `DEMO_DB_NAME`)
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` is missing
 
 You can try it safely:
@@ -100,9 +102,12 @@ Remove-Item Env:NODE_ENV
 | `OTP_TTL_MINUTES`, `OTP_MAX_ATTEMPTS` | no | Defaults 5 minutes, 5 attempts |
 | `OTP_PHONE_HOURLY_LIMIT`, `OTP_IP_HOURLY_LIMIT`, `OTP_EMAIL_HOURLY_LIMIT` | no | Defaults 5 per phone/email, 20 per IP per hour |
 | `OTP_RESEND_COOLDOWN_SEC` | no | Seconds before a code can be resent (default 60) |
-| `OTP_CHANNEL` | yes | `sms` or `email` in production (`fixed` is development only) |
-| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID` | for `sms` | SMS OTP |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for `email` | Email OTP (see section 9b) |
+| `PHONE_OTP_MODE` | yes | `fixed` \| `sms` \| `off` — in production `fixed` only for the demo database (below) |
+| `EMAIL_OTP_MODE` | no | `smtp` \| `off` (default `off`) |
+| `DEMO_OTP`, `DEMO_DB_NAME` | demo only | Fixed demo code and the database name it is allowed on |
+| `DEMO_MODE` | **must be `false`/unset for a real launch** | Public portfolio demo only: one-click demo logins + fixed OTP allowed in production (section 9c) |
+| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID` | for `PHONE_OTP_MODE=sms` | SMS OTP |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for `EMAIL_OTP_MODE=smtp` | Email OTP (see section 9b) |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | yes | Images and private KYC documents |
 | `BANK_ENCRYPTION_KEY` | recommended | Encrypts bank account numbers (falls back to `JWT_SECRET`) |
 | `MAX_UPLOAD_MB` | no | Upload size cap, default 5 |
@@ -216,7 +221,8 @@ The PWA needs **HTTPS** to install and to use GPS - both hosts give you that.
 Email login is an alternative to SMS. Set:
 
 ```
-OTP_CHANNEL=email
+EMAIL_OTP_MODE=smtp
+PHONE_OTP_MODE=off   # or sms/fixed if phone login should also be offered (tabs appear per enabled mode)
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USER=you@gmail.com
@@ -257,8 +263,36 @@ What to do:
    `sendOtpEmail(to, otp)`.
 3. Or host the API where outbound SMTP is allowed (a paid instance or another provider).
 
-Test it: open the login page (it shows an email field when the API reports `otpChannel: "email"`),
+Test it: open the login page (tabs appear for every enabled mode; the API reports them at `GET /api/v1/config`),
 enter your address, and check the inbox and spam folder. The API logs only a masked address.
+
+---
+
+## 9c. Demo mode (public portfolio demo only)
+
+For a public portfolio demo you may not want visitors to need SMS/email at all. Set:
+
+```
+DEMO_MODE=true
+PHONE_OTP_MODE=fixed
+EMAIL_OTP_MODE=off
+DEMO_OTP=123456
+DEMO_DB_NAME=eatly_demo
+# and MONGODB_URI must name the eatly_demo database, e.g. .../eatly_demo?retryWrites=true...
+```
+
+Then run `npm run seed` once so the demo accounts exist, and the login page shows one-click
+**Demo customer / Demo restaurant / Demo rider / Demo admin** buttons (the API reports
+`demoMode: true` from `GET /api/v1/config`, and `POST /api/v1/auth/demo-login` issues tokens for the
+seeded `@demo.eatly.test` accounts). With `PHONE_OTP_MODE=fixed` visitors can also log in manually with
+the fixed code (`DEMO_OTP`, default `123456`). The `/demo` page in the app lists every demo account
+with phone, email and OTP (only in demo mode or development).
+
+> **Warning:** anyone who can reach the demo server can log in as those demo accounts, including the
+> demo admin. Only enable this on a throwaway demo database with demo data — never with real users,
+> real orders or real money. For a real launch set `DEMO_MODE=false` (or remove it) and use
+> `PHONE_OTP_MODE=sms` and/or `EMAIL_OTP_MODE=smtp`; the production guard then refuses `fixed`
+> (it is allowed only when the database name equals `DEMO_DB_NAME`).
 
 ---
 
@@ -346,7 +380,8 @@ There is deliberately no one-click delete: an admin must check legal retention f
 - [ ] `/api/v1/health` returns `databaseOk: true` and `version`
 - [ ] Website deployed over HTTPS with the correct `VITE_API_URL`
 - [ ] `CLIENT_URL` matches the website exactly (test login and a live order)
-- [ ] MSG91 OTP arrives on a real phone (production)
+- [ ] MSG91 OTP arrives on a real phone (production) — or email OTP verified end to end
+- [ ] `DEMO_MODE` is **off** for a real launch (on only for a throwaway public demo, section 9c)
 - [ ] Cloudinary upload works (menu image + KYC document)
 - [ ] `npm test` (server) and `npm run build` (client) pass
 - [ ] Legal pages (Terms, Privacy, Refunds, Contact) reviewed by a lawyer - they are marked DRAFT

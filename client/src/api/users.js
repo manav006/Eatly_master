@@ -10,6 +10,18 @@ export async function updateMe(patch) {
   return data.data;
 }
 
+// Add/change a login identifier (phone or email) - OTP-verified server-side.
+// payload is exactly one of { phone } or { email }.
+export async function requestIdentifierOtp(payload) {
+  const { data } = await api.post('/users/me/identifiers/otp/request', payload);
+  return data.data;
+}
+
+export async function verifyIdentifierOtp(payload) {
+  const { data } = await api.post('/users/me/identifiers/otp/verify', payload);
+  return data.data;
+}
+
 export async function listAddresses() {
   const { data } = await api.get('/users/me/addresses');
   return data.data;

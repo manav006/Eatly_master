@@ -206,9 +206,13 @@ server/.env
   TRUST_PROXY=0                  (1 behind one proxy in production)
   MONGODB_URI=<Atlas connection string>
   JWT_SECRET, JWT_REFRESH_SECRET  (at least 32 characters each in production)
-  DEV_FIXED_OTP=123456            (development only - startup refuses it in production)
-  OTP_TTL_MINUTES, OTP_MAX_ATTEMPTS, OTP_PHONE_HOURLY_LIMIT, OTP_IP_HOURLY_LIMIT
+  DEV_FIXED_OTP=123456            (development only - startup refuses it in production unless DEMO_MODE)
+  DEMO_MODE=false                 (public portfolio demo only: one-click demo logins + fixed OTP in production)
+  PHONE_OTP_MODE=fixed|sms|off, EMAIL_OTP_MODE=smtp|off   (independent login modes; fixed phone OTP only in dev or on the DEMO_DB_NAME demo database)
+  DEMO_OTP, DEMO_DB_NAME        (fixed demo code + the database it is allowed on)
+  OTP_TTL_MINUTES, OTP_MAX_ATTEMPTS, OTP_PHONE_HOURLY_LIMIT, OTP_IP_HOURLY_LIMIT, OTP_EMAIL_HOURLY_LIMIT, OTP_RESEND_COOLDOWN_SEC
   MSG91_AUTH_KEY, MSG91_TEMPLATE_ID, MSG91_SENDER_ID
+  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM   (required when EMAIL_OTP_MODE=smtp)
   CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
   BANK_ENCRYPTION_KEY, MAX_UPLOAD_MB
   SENTRY_DSN                     (optional - error monitoring activates only when set)
@@ -424,10 +428,13 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 |---|---|---|---|
 | POST | /auth/otp/request | Public | Send OTP for { phone } or { email } (exactly one; rate limited per identifier and IP, 60 s cooldown) |
 | POST | /auth/otp/verify | Public | Verify OTP, return access and refresh tokens (creates the user on first success) |
+| POST | /auth/demo-login | Public (DEMO_MODE only) | One-click login as a seeded demo account by role { customer, restaurant_owner, rider, admin } (`@demo.eatly.test`); 404 when demo mode is off |
 | POST | /auth/refresh | Public | Rotate refresh token |
 | POST | /auth/logout | Any | Revoke refresh token |
-| GET | /config | Public | Public client config: OTP channel, email login enabled, demo mode |
-| GET / PATCH | /users/me | Any | Get and update profile, FCM token |
+| GET | /config | Public | Public client config: enabled login modes (`phoneOtpMode`, `emailOtpMode`), demo mode and public demo OTP (dev/demo only); never secrets |
+| GET / PATCH | /users/me | Any | Get and update profile (name/avatar/FCM only — identifiers are OTP-verified below) |
+| POST | /users/me/identifiers/otp/request | Any | Send an OTP to a new { phone } or { email } to add to the signed-in account (exactly one) |
+| POST | /users/me/identifiers/otp/verify | Any | Verify the OTP and save the identifier (409 `PHONE_IN_USE`/`EMAIL_IN_USE` when taken) |
 | POST | /users/me/accept-terms | Any | Record the accepted Terms/Privacy version |
 | POST | /users/me/delete-request | Any | Request account deletion for an admin to review |
 | CRUD | /users/me/addresses | C | Manage saved addresses |
@@ -551,7 +558,7 @@ Work in this order. Tick items in docs/PROGRESS.md, not here. Each phase ends wi
 - **Server is the source of truth** for prices, totals, discounts and order status. Never trust client-sent amounts.
 - **Security:** validate every input with Zod, auth and role middleware on every protected route, rate limit OTP and login, hash OTPs, helmet, CORS limited to CLIENT_URL, express-mongo-sanitize, never log secrets, encrypt bank account numbers, KYC documents private.
 - **Identity:** phone and email are both optional login identifiers (at least one required, each unique when present). Never assume a user has a phone number - use `user.phone || user.email` in messages and fallbacks.
-- **OTP delivery:** `OTP_CHANNEL` is `fixed | sms | email`. Fixed OTP is development only and is refused in production. SMS goes through MSG91; email through `src/services/mail.service.js` (Nodemailer) behind `sendOtpEmail(to, otp)` so the provider can be swapped. OTPs are always hashed, 5-minute expiry, 5 attempts, limited per identifier and per IP, with a 60-second resend cooldown.
+- **OTP delivery:** phone and email login are independent: `PHONE_OTP_MODE` is `fixed | sms | off`, `EMAIL_OTP_MODE` is `smtp | off` (the old `OTP_CHANNEL` was removed; startup errors clearly if it is still set). The login screen shows a tab per enabled mode. A fixed phone OTP (`DEV_FIXED_OTP` in development, `DEMO_OTP` in demo mode) is refused in production unless `DEMO_MODE=true` **and** the database name equals `DEMO_DB_NAME` (which also enables the one-click `POST /auth/demo-login` for seeded `@demo.eatly.test` accounts — never enable demo mode with real data). SMS goes through MSG91; email through `src/services/mail.service.js` (Nodemailer) behind `sendOtpEmail(to, otp)` so the provider can be swapped. OTPs are always hashed, 5-minute expiry, 5 attempts, limited per identifier and per IP, with a 60-second resend cooldown. Adding/changing a phone or email on a profile requires OTP verification (`POST /users/me/identifiers/otp/request|verify`) and uniqueness — never accept identifiers through the plain profile PATCH. There is no public admin signup; admins come from `npm run create-admin` or demo login.
 - **Payments:** cash on delivery only for now (no gateway, no refunds). If a gateway is added later, verify its signatures and make webhooks idempotent (track processedEventIds).
 - **Tests** are required for: price calculation, coupon rules, order state transitions, payment webhook, auth and role middleware.
 - **Mongoose changes:** update Section 6 first. Never make destructive changes to existing data without a one-off migration script and the owner's OK.

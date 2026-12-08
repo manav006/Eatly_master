@@ -4,7 +4,7 @@ Food ordering and delivery marketplace for India (like Zomato and Swiggy) with f
 
 Stack: **MERN** - MongoDB Atlas + Mongoose, Express, React (Vite) + Tailwind, Node 20. JavaScript (ES modules) only. No Docker, no TypeScript, no Redis.
 
-> Current state: **Phase 1** (auth and users). Phone-OTP login, JWT access + refresh tokens, profile and saved addresses work. Restaurant/Rider/Admin screens are still placeholders.
+> Current state: Phases 0–8 built, Phase 9 (production hardening) in code. Dual phone + email OTP login (each mode independently enable-able), customer/restaurant/rider/admin areas, live orders over Socket.IO, cash-on-delivery orders. See `docs/PROGRESS.md`.
 
 ## Requirements
 
@@ -97,6 +97,27 @@ API documentation (Swagger UI): http://localhost:5000/api-docs
 | client | `npm run dev` | Start the Vite dev server |
 | client | `npm run build` | Production build into `client/dist` |
 
+## Demo accounts
+
+After `npm run seed` (in `server/`), these accounts exist. The same table is printed by the seed
+script and shown in the app at `/demo` (development or `DEMO_MODE` only). In development the OTP is
+`123456` (`DEV_FIXED_OTP`); in demo mode it is `DEMO_OTP` (default `123456`).
+
+| Role | Name | Phone | Email | OTP | Note |
+|---|---|---|---|---|---|
+| Admin | Eatly Admin | +919000000001 | admin@demo.eatly.test | 123456 | Approves restaurants and riders |
+| Customer | Asha Customer | +919000000002 | customer@demo.eatly.test | 123456 | Browse and order |
+| Customer | Ravi Customer | +919000000003 | customer2@demo.eatly.test | 123456 | Second demo customer |
+| Restaurant owner | Maharaja Owner | +919000000006 | owner@demo.eatly.test | 123456 | Maharaja Thali |
+| Restaurant owner | Pizza Owner | +919000000007 | owner2@demo.eatly.test | 123456 | Pizza Junction |
+| Restaurant owner | Biryani Owner | +919000000008 | owner3@demo.eatly.test | 123456 | Biryani House |
+| Rider | Sam Rider | +919000000004 | rider@demo.eatly.test | 123456 | Approved, starts offline |
+| Rider | Neha Rider | +919000000005 | rider2@demo.eatly.test | 123456 | Approved, starts offline |
+
+With `DEMO_MODE=true` the login page also has one-click demo buttons. New restaurants/riders signed
+up from the home page (**Register your restaurant** / **Become a delivery partner**) stay *pending*
+until the demo admin approves them in `/admin`.
+
 ## Test Phase 1 (auth) by hand
 
 1. Make sure `server/.env` has a working `MONGODB_URI` (the login flow needs the database).
@@ -111,7 +132,10 @@ API documentation (Swagger UI): http://localhost:5000/api-docs
 6. You land on the customer home. Open **your name > Profile** to edit your details, and **Saved addresses** to add, edit, set a default, or delete an address.
 7. Try opening http://localhost:5173/admin as a customer - you should see the "Area not available for your role" message, not the admin panel.
 
-The dev OTP is controlled by `DEV_FIXED_OTP` in `server/.env` and is only used when `NODE_ENV` is not `production`.
+Login modes are independent: `PHONE_OTP_MODE` (`fixed`|`sms`|`off`) and `EMAIL_OTP_MODE`
+(`smtp`|`off`) in `server/.env` — the login screen shows a tab per enabled mode. With
+`PHONE_OTP_MODE=fixed` the dev/demo OTP (`DEV_FIXED_OTP`, or `DEMO_OTP` in demo mode) is shown on
+the login screen; no SMS/email is sent for the fixed mode.
 
 ## Troubleshooting
 

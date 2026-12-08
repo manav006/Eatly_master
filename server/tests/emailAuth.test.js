@@ -8,7 +8,8 @@ import { setMailTransport } from '../src/services/mail.service.js';
 import { recordOtpRequest } from '../src/modules/auth/service.js';
 
 const API = '/api/v1';
-const originalChannel = process.env.OTP_CHANNEL;
+const originalPhoneMode = process.env.PHONE_OTP_MODE;
+const originalEmailMode = process.env.EMAIL_OTP_MODE;
 
 const sent = [];
 const fakeTransport = {
@@ -25,13 +26,16 @@ beforeAll(async () => {
 afterAll(stopTestDb);
 beforeEach(async () => {
   await clearTestDb();
-  process.env.OTP_CHANNEL = 'email';
+  process.env.EMAIL_OTP_MODE = 'smtp';
+  process.env.PHONE_OTP_MODE = 'off';
   sent.length = 0;
   setMailTransport(fakeTransport);
 });
 afterEach(() => {
-  if (originalChannel === undefined) delete process.env.OTP_CHANNEL;
-  else process.env.OTP_CHANNEL = originalChannel;
+  if (originalPhoneMode === undefined) delete process.env.PHONE_OTP_MODE;
+  else process.env.PHONE_OTP_MODE = originalPhoneMode;
+  if (originalEmailMode === undefined) delete process.env.EMAIL_OTP_MODE;
+  else process.env.EMAIL_OTP_MODE = originalEmailMode;
   setMailTransport(null);
 });
 
@@ -174,10 +178,17 @@ describe('email OTP', () => {
       .post(`${API}/auth/otp/verify`)
       .send({ email: 'other@example.com', otp: customer.body.data.devOtp });
 
-    const inUse = await request(app)
-      .patch(`${API}/users/me`)
+    // Adding an email needs its OTP verified, and a taken email is rejected.
+    const addRequest = await request(app)
+      .post(`${API}/users/me/identifiers/otp/request`)
       .set({ Authorization: `Bearer ${login.body.data.accessToken}` })
       .send({ email: 'taken@example.com' });
+    expect(addRequest.status).toBe(200);
+
+    const inUse = await request(app)
+      .post(`${API}/users/me/identifiers/otp/verify`)
+      .set({ Authorization: `Bearer ${login.body.data.accessToken}` })
+      .send({ email: 'taken@example.com', otp: addRequest.body.data.devOtp });
     expect(inUse.status).toBe(409);
     expect(inUse.body.error.code).toBe('EMAIL_IN_USE');
 
@@ -216,8 +227,9 @@ describe('email OTP', () => {
     expect(neither.status).toBe(400);
   });
 
-  test('existing phone login still works with the fixed channel', async () => {
-    process.env.OTP_CHANNEL = 'fixed';
+  test('existing phone login still works with the fixed phone mode', async () => {
+    process.env.PHONE_OTP_MODE = 'fixed';
+    process.env.EMAIL_OTP_MODE = 'off';
     const requested = await request(app)
       .post(`${API}/auth/otp/request`)
       .send({ phone: '9000000002' });
@@ -232,11 +244,15 @@ describe('email OTP', () => {
     expect(verified.body.data.user.phone).toBe('+919000000002');
   });
 
-  test('the public config reports the email channel', async () => {
+  test('the public config reports the enabled login modes', async () => {
     const res = await request(app).get(`${API}/config`);
     expect(res.status).toBe(200);
-    expect(res.body.data.otpChannel).toBe('email');
+    expect(res.body.data.phoneOtpMode).toBe('off');
+    expect(res.body.data.emailOtpMode).toBe('smtp');
     expect(res.body.data.emailLoginEnabled).toBe(true);
+    expect(res.body.data.phoneLoginEnabled).toBe(false);
     expect(res.body.data.demoMode).toBe(false);
+    expect(res.body.data.demoOtp).toBeNull();
+    expect(res.body.data.otpChannel).toBeUndefined();
   });
 });

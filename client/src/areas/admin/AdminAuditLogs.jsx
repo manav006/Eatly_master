@@ -143,7 +143,7 @@ export default function AdminAuditLogs() {
                   <tr key={log._id}>
                     <td className="whitespace-nowrap py-2 text-xs text-gray-500">{formatDateTime(log.at)}</td>
                     <td className="py-2">
-                      {log.admin?.name || log.admin?.phone || String(log.admin || '').slice(-6)}
+                      {log.admin?.name || log.admin?.email || log.admin?.phone || String(log.admin || '').slice(-6)}
                     </td>
                     <td className="py-2 font-semibold">{log.action}</td>
                     <td className="py-2 text-xs text-gray-600">

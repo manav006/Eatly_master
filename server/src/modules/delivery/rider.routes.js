@@ -34,10 +34,13 @@ const router = Router();
 // Any logged-in user may register; the role is upgraded to rider by the service.
 router.post('/register', authenticate, validate(registerRiderSchema), postRegister);
 
+// Any logged-in user may check: returns their rider profile or 404. This lets
+// a customer reach the registration wizard before their role is upgraded.
+router.get('/me', authenticate, getMe);
+
 router.use(authenticate, requireRole(ROLES.RIDER));
 
 router.post('/kyc', validate(kycSchema), postKyc);
-router.get('/me', getMe);
 router.patch('/status', validate(riderStatusSchema), patchStatus);
 router.post('/location', locationLimiter, validate(riderLocationSchema), postLocation);
 

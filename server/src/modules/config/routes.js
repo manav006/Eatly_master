@@ -1,17 +1,27 @@
 import { Router } from 'express';
-import { env } from '../../config/env.js';
+import { env, isDemoMode, currentPhoneOtpMode, currentEmailOtpMode, fixedOtpValue } from '../../config/env.js';
 
 const router = Router();
 
-// Public: the login screen asks which OTP channel this server uses.
+// Public: the login screen asks which login modes this server offers.
+// Only safe values are returned - never secrets or provider keys. The demo
+// fixed OTP is public by design and is included only in development/demo.
 router.get('/', (req, res) => {
-  const otpChannel = process.env.OTP_CHANNEL || env.otpChannel || 'fixed';
+  const phoneOtpMode = currentPhoneOtpMode();
+  const emailOtpMode = currentEmailOtpMode();
+  const demoMode = isDemoMode();
+  const nodeEnv = process.env.NODE_ENV || env.nodeEnv;
+  const showDemoOtp = phoneOtpMode === 'fixed' && (demoMode || nodeEnv !== 'production');
+
   res.json({
     success: true,
     data: {
-      otpChannel,
-      emailLoginEnabled: otpChannel === 'email',
-      demoMode: false,
+      phoneOtpMode,
+      emailOtpMode,
+      phoneLoginEnabled: phoneOtpMode !== 'off',
+      emailLoginEnabled: emailOtpMode === 'smtp',
+      demoMode,
+      demoOtp: showDemoOtp ? fixedOtpValue() : null,
     },
     error: null,
     meta: null,

@@ -1,15 +1,186 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore.js';
-import { updateMe, requestAccountDeletion } from '../../api/users.js';
+import {
+  updateMe,
+  requestAccountDeletion,
+  requestIdentifierOtp,
+  verifyIdentifierOtp,
+} from '../../api/users.js';
 import { logout as logoutApi } from '../../api/auth.js';
 import { disconnectSocket } from '../../lib/socket.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
+import PartnerLinks from '../../components/PartnerLinks.jsx';
+
+const RESEND_SECONDS = 60;
+
+// Add (or change) a login identifier. The new phone/email is only saved
+// after its OTP is verified - the server enforces this and uniqueness.
+function IdentifierCard({ kind, currentValue, onSaved }) {
+  const isPhone = kind === 'phone';
+  const [editing, setEditing] = useState(!currentValue);
+  const [value, setValue] = useState('');
+  const [otp, setOtp] = useState('');
+  const [stage, setStage] = useState('idle');
+  const [devOtp, setDevOtp] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!currentValue) setEditing(true);
+  }, [currentValue]);
+
+  useEffect(() => {
+    if (stage !== 'otp' || resendIn <= 0) return undefined;
+    const timer = setTimeout(() => setResendIn((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [stage, resendIn]);
+
+  async function sendCode() {
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      const data = await requestIdentifierOtp({ [kind]: value });
+      if (data.phone) setValue(data.phone);
+      if (data.email) setValue(data.email);
+      setDevOtp(data.devOtp || '');
+      setOtp('');
+      setResendIn(RESEND_SECONDS);
+      setStage('otp');
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify() {
+    setError('');
+    setBusy(true);
+    try {
+      const updated = await verifyIdentifierOtp({ [kind]: value, otp });
+      onSaved(updated);
+      setMessage(`${isPhone ? 'Phone number' : 'Email'} saved. You can now log in with it.`);
+      setStage('idle');
+      setEditing(false);
+      setValue('');
+      setOtp('');
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white p-6">
+      <h2 className="font-semibold">
+        {isPhone ? 'Phone number' : 'Email address'}
+      </h2>
+      {currentValue ? (
+        <p className="mt-1 text-sm text-gray-600">
+          Current: <span className="font-medium text-gray-900">{currentValue}</span>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-gray-500">Not added yet.</p>
+      )}
+
+      {message && <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">{message}</p>}
+      {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+      {!editing ? (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="mt-3 text-sm font-semibold text-eatly underline"
+        >
+          Change {isPhone ? 'phone number' : 'email'}
+        </button>
+      ) : stage === 'idle' ? (
+        <div className="mt-3 space-y-3">
+          <label className="block">
+            <span className="text-sm font-medium text-gray-700">
+              {currentValue ? 'New ' : 'Add '}{isPhone ? 'mobile number' : 'email address'}
+            </span>
+            <input
+              type={isPhone ? 'tel' : 'email'}
+              inputMode={isPhone ? 'numeric' : 'email'}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              placeholder={isPhone ? '9000000002' : 'you@example.com'}
+              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-eatly focus:outline-none"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !value}
+            onClick={sendCode}
+            className="rounded-lg bg-eatly px-4 py-2 text-sm font-semibold text-white hover:bg-eatly-dark disabled:opacity-60"
+          >
+            {busy ? 'Sending...' : `Send code to ${isPhone ? 'phone' : 'email'}`}
+          </button>
+          {currentValue && (
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="ml-3 text-sm font-medium text-gray-500 underline"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3 space-y-3">
+          <p className="text-sm text-gray-600">
+            Enter the 6-digit code sent to <span className="font-medium text-gray-900">{value}</span>
+            {isPhone ? '.' : ' (check your spam folder if you do not see it).'}
+          </p>
+          {devOtp && (
+            <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
+              Development/demo mode: your OTP is <span className="font-semibold">{devOtp}</span>.
+            </p>
+          )}
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={otp}
+            onChange={(event) => setOtp(event.target.value.replace(/\D/g, ''))}
+            placeholder="123456"
+            className="w-full rounded-lg border border-gray-300 px-3 py-3 text-center text-lg tracking-[0.4em] focus:border-eatly focus:outline-none"
+          />
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || otp.length !== 6}
+              onClick={verify}
+              className="rounded-lg bg-eatly px-4 py-2 text-sm font-semibold text-white hover:bg-eatly-dark disabled:opacity-60"
+            >
+              {busy ? 'Verifying...' : 'Verify and save'}
+            </button>
+            <button
+              type="button"
+              disabled={busy || resendIn > 0}
+              onClick={sendCode}
+              className="text-sm font-semibold text-eatly disabled:text-gray-400"
+            >
+              {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ProfilePage() {
   const navigate = useNavigate();
   const { user, setUser, refreshToken, clearSession } = useAuthStore();
-  const [form, setForm] = useState({ name: '', email: '', phone: '', avatarUrl: '' });
+  const [form, setForm] = useState({ name: '', avatarUrl: '' });
   const [status, setStatus] = useState({ type: '', message: '' });
   const [saving, setSaving] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -20,8 +191,6 @@ export default function ProfilePage() {
     if (user) {
       setForm({
         name: user.name || '',
-        email: user.email || '',
-        phone: user.phone || '',
         avatarUrl: user.avatarUrl || '',
       });
     }
@@ -32,13 +201,7 @@ export default function ProfilePage() {
     setSaving(true);
     setStatus({ type: '', message: '' });
     try {
-      const payload = {
-        name: form.name,
-        email: form.email,
-        avatarUrl: form.avatarUrl,
-        ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
-      };
-      const updated = await updateMe(payload);
+      const updated = await updateMe({ name: form.name, avatarUrl: form.avatarUrl });
       setUser(updated);
       setStatus({ type: 'success', message: 'Profile saved.' });
     } catch (error) {
@@ -94,7 +257,14 @@ export default function ProfilePage() {
           <dt className="text-gray-500">Role</dt>
           <dd className="col-span-2 font-medium">{user?.role}</dd>
         </dl>
+        <p className="mt-3 text-sm">
+          <Link to="/" className="font-semibold text-eatly underline">
+            Switch to customer view
+          </Link>
+        </p>
       </div>
+
+      <PartnerLinks />
 
       <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6">
         <label className="block">
@@ -105,30 +275,6 @@ export default function ProfilePage() {
             onChange={(event) => setForm({ ...form, name: event.target.value })}
             className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-eatly focus:outline-none"
           />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-gray-700">Email</span>
-          <input
-            type="email"
-            value={form.email}
-            onChange={(event) => setForm({ ...form, email: event.target.value })}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-eatly focus:outline-none"
-          />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-gray-700">Phone number (optional)</span>
-          <input
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel"
-            value={form.phone}
-            onChange={(event) => setForm({ ...form, phone: event.target.value })}
-            placeholder="9000000002"
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-eatly focus:outline-none"
-          />
-          <span className="mt-0.5 block text-[11px] text-gray-400">
-            Add a phone number to also log in by SMS later.
-          </span>
         </label>
         <label className="block">
           <span className="text-sm font-medium text-gray-700">Avatar URL</span>
@@ -158,7 +304,13 @@ export default function ProfilePage() {
         >
           {saving ? 'Saving...' : 'Save profile'}
         </button>
+        <p className="text-[11px] text-gray-400">
+          Phone and email are login details, so changing them needs an OTP (cards below).
+        </p>
       </form>
+
+      <IdentifierCard kind="phone" currentValue={user?.phone || ''} onSaved={setUser} />
+      <IdentifierCard kind="email" currentValue={user?.email || ''} onSaved={setUser} />
 
       <Link to="/addresses" className="block rounded-2xl border border-gray-200 bg-white p-6 hover:border-eatly">
         <h2 className="font-semibold">Saved addresses</h2>
@@ -178,6 +330,7 @@ export default function ProfilePage() {
           <li><Link to="/legal/refunds" className="underline">Cancellation and Refunds</Link></li>
           <li><Link to="/contact" className="underline">Contact &amp; support</Link></li>
           <li><Link to="/how-it-works" className="underline">How Eatly works</Link></li>
+          <li><Link to="/demo" className="underline">Demo accounts</Link></li>
         </ul>
       </div>
 
@@ -208,7 +361,7 @@ export default function ProfilePage() {
       <div className="rounded-2xl border border-gray-200 bg-white p-6">
         <h2 className="font-semibold">Switch account</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Log out to sign in with another phone number (for example a restaurant owner).
+          Log out to sign in with another phone number or email (for example a restaurant owner).
         </p>
         <button
           onClick={handleLogout}

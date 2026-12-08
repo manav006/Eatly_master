@@ -8,8 +8,13 @@ export const ROLES = {
 
 export const AREA_ROLES = {
   customer: [ROLES.CUSTOMER],
+  // Profile is personal to every signed-in user (owners/riders included);
+  // ordering routes stay customer-only on the server.
+  profile: [ROLES.CUSTOMER, ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF, ROLES.RIDER, ROLES.ADMIN],
   restaurant: [ROLES.CUSTOMER, ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF],
-  rider: [ROLES.RIDER],
+  // Customers must reach rider registration; RiderHome shows the wizard
+  // until a profile exists. Rider APIs stay rider-only on the server.
+  rider: [ROLES.CUSTOMER, ROLES.RIDER],
   admin: [ROLES.ADMIN],
 };
 

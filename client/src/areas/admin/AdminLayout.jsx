@@ -81,7 +81,7 @@ export default function AdminLayout() {
             eatly admin
           </Link>
           <div className="mb-3 mt-1 flex items-center justify-between px-2">
-            <p className="text-xs text-gray-400">{user?.name || user?.phone || ''}</p>
+            <p className="text-xs text-gray-400">{user?.name || user?.email || user?.phone || ''}</p>
             <NotificationBell className="!bg-gray-100 hover:!bg-gray-200" />
           </div>
           <NavItems />

@@ -37,6 +37,13 @@ export const verifyOtpSchema = exactlyOne(
     .strict()
 );
 
+// One-click demo login (DEMO_MODE only): pick a seeded demo account by role.
+export const demoLoginSchema = z
+  .object({
+    role: z.enum(['customer', 'restaurant_owner', 'rider', 'admin']),
+  })
+  .strict();
+
 export const refreshSchema = z.object({
   refreshToken: z.string().trim().min(20, 'refreshToken is required'),
 });

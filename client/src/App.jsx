@@ -24,7 +24,7 @@ const AREAS = [
   { to: '/admin', label: 'Admin' },
 ];
 
-const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses', '/favorites', '/notifications', '/legal', '/contact', '/how-it-works'];
+const CUSTOMER_PATHS = ['/', '/location', '/search', '/restaurants', '/orders', '/cart', '/checkout', '/profile', '/addresses', '/favorites', '/notifications', '/legal', '/contact', '/how-it-works', '/demo'];
 
 function isCustomerPath(pathname) {
   return CUSTOMER_PATHS.some((path) => (path === '/' ? pathname === '/' : pathname.startsWith(path)));

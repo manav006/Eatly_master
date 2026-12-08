@@ -896,6 +896,75 @@ No new env vars, no migrations. Keep `OTP_CHANNEL=email` in `server/.env` for em
 NEXT STEP:
 - Verify email OTP on a real SMTP account (Gmail app password), then continue Phase 9 deployment with docs/DEPLOYMENT.md.
 
+## Session 18 - 2026-12-08 - opencode / Tinsel Alpha Free
+
+Re-audit of the email-OTP task against the real code (Session 16 work, committed as `ca5cc7e`), plus the missing demo mode the task requires. No deployment, no new dependency (`nodemailer` was already added in Session 16).
+
+Done:
+- **Verified already correct and kept**: users with optional sparse-unique phone/email (lowercase/trim, at least one required), seeded `@demo.eatly.test` emails, `OTP_CHANNEL=fixed|sms|email` with startup validation, `mail.service.js` behind `sendOtpEmail(to, otp)` (timeouts, masked logging, HTML+text template with 5-minute/spam wording), identifier-keyed hashed OTPs (5 min, 5 attempts, per-identifier + per-IP limits, 60 s cooldown, no account-existence leak), email-aware login screen with resend countdown and spam hint, profile email + optional phone, DEPLOYMENT email section. Existing phone login tests still pass.
+- **DEMO_MODE implemented** (previously `/config` hardcoded `demoMode: false` and no one-click logins existed):
+  - `server/src/config/env.js` - `DEMO_MODE` + `isDemoMode()` helper (read at call time for tests).
+  - `server/src/modules/auth/{schema,service,controller,routes}.js` - `POST /auth/demo-login { role }` (Zod enum customer/restaurant_owner/rider/admin, auth rate limiter) issues tokens only for the seeded demo accounts (`customer@`, `owner@`, `rider@`, `admin@demo.eatly.test`); 404 `DEMO_NOT_ENABLED` when off, 404 `DEMO_USER_NOT_FOUND` when unseeded, 403 when blocked. Fixed channel now sends nothing and returns the fixed code in production only when demo mode is on.
+  - `server/src/config/productionEnv.js` - `OTP_CHANNEL=fixed` / `DEV_FIXED_OTP` are refused in production **without** demo mode, allowed with `DEMO_MODE=true`; email channel still requires all SMTP keys in demo mode.
+  - `server/src/modules/config/routes.js` - `/config` now reports the real `demoMode`.
+  - Client: `client/src/api/auth.js` `demoLogin(role)`; `client/src/pages/LoginPage.jsx` shows one-click Demo customer/restaurant/rider/admin buttons when the public config says demo mode (still respecting the Terms step). Admin display fallbacks now use `name || email || phone` (`AdminLayout`, `AdminCustomers`, `AdminAuditLogs`).
+  - Swagger: `/auth/demo-login` added; OTP request/verify now document phone-or-email. `server/.env.example`, `docs/DEPLOYMENT.md` (env table + new section 9c + checklist), Master Reference env list (Section 4), API table (10) and OTP rule (13) updated; Section 6 schema already correct from Session 16.
+  - `server/tests/setupEnv.js` - forces `DEMO_MODE=false` so a developer `.env` cannot leak into tests.
+- **Tests** new `server/tests/demoMode.test.js` (7): demo login refused when off / config flag, all four seeded roles log in with tokens, unseeded demo user 404, role validation, phone OTP unaffected with demo on, production guard allows fixed only in demo mode and still requires SMTP keys for email. **Full suite: 180 tests passing (16 suites); client `npm run build` succeeds.**
+
+Assumptions:
+- DEMO_MODE defaults to off and is only for a throwaway public portfolio demo database; the seeded demo accounts (including demo admin) are public credentials there by design.
+- Real SMTP delivery was verified with a mocked transport only (no real mailbox/SMTP credentials available in this session); the owner still needs one live Gmail/provider send.
+
+How to run:
+```
+cd server
+npm test                      # 180 tests
+
+# Email login locally: OTP_CHANNEL=email + SMTP_* + MAIL_FROM in server/.env, then
+npm run dev
+# Public demo locally: DEMO_MODE=true + OTP_CHANNEL=fixed, npm run seed once, npm run dev
+
+cd client
+npm run dev                   # http://localhost:5173/login
+```
+New env var: `DEMO_MODE` (default false). No migrations (demo accounts are ordinary seeded users).
+
+NEXT STEP:
+- Verify email OTP on a real SMTP account (Gmail app password), then continue Phase 9 deployment with docs/DEPLOYMENT.md. Keep `DEMO_MODE=false` for any real deployment.
+
+## Session 19 - 2026-12-08 - opencode / Tinsel Alpha Free
+
+Dual login modes, partner entry points, and demo-account documentation. No new dependency, no deployment. **Local `.env` action needed:** a leftover `OTP_CHANNEL=...` in `server/.env` now fails startup with a clear message — replace it with `PHONE_OTP_MODE=...` and/or `EMAIL_OTP_MODE=smtp`.
+
+Done:
+- **Dual login** — `OTP_CHANNEL` replaced by `PHONE_OTP_MODE=fixed|sms|off` and `EMAIL_OTP_MODE=smtp|off` (`server/src/config/env.js` helpers + `productionEnv.js` rewrite; startup errors clearly if `OTP_CHANNEL` is still set). Auth service maps each identifier to its mode (disabled → 400 `*_LOGIN_NOT_ENABLED`), fixed phone OTP value is `DEV_FIXED_OTP` in dev and `DEMO_OTP` in demo mode, sends nothing for fixed, MSG91 for sms, Nodemailer for smtp. Production guard allows fixed only when `DEMO_MODE=true` **and** the `MONGODB_URI` database name equals `DEMO_DB_NAME`. All previous hashing/limits/cooldown/no-existence-leak rules kept.
+- **Public config** `GET /config` returns `phoneOtpMode`, `emailOtpMode`, `phoneLoginEnabled`, `emailLoginEnabled`, `demoMode`, `demoOtp` (public demo code, dev/demo only, else null) — never secrets. Login screen shows Phone/Email tabs for enabled modes, hides disabled tabs, shows “Demo: use OTP …” hint for fixed mode in dev/demo.
+- **Verified identifiers on profile** — new `POST /users/me/identifiers/otp/request|verify` (auth service OTP machinery, same limits/hashing; uniqueness → 409). Phone/email removed from the plain `PATCH /users/me` (name/avatar/FCM only). Profile page has “Add phone number” / “Add email” OTP cards; a phone user who adds an email can then log in with either (tested end to end).
+- **Become a partner entry points** — shared `PartnerLinks` (“Register your restaurant” / “Become a delivery partner”, with the admin-approves note) on the customer landing page (including the no-location state) and profile page; exact-label links also in the customer header sub-row. Routes `/restaurant/register` and `/rider/register` added; logged-out visitors go to login and return to the wizard (`from` preserved, role redirect via `areaPathForRole`). Fixed rider registration reachability: `GET /rider/me` is now any-logged-in (404 = wizard) and the client rider area admits customers, like restaurants already did. Pending screens explain admin approval. `/profile` is open to every role (ordering APIs stay customer-only server-side); unauthorized screens and profile offer “Switch to customer view”. No public admin signup (create-admin/demo only, unchanged).
+- **Demo accounts documentation** — new `/demo` page (table of admin, 3 owners with restaurant names, 2 customers, 2 riders with phone/email/OTP + one-click buttons in demo mode; hidden with a “not available” message in a production build without DEMO_MODE), README demo-accounts table, and the seed now prints the same table. Shared data in `client/src/lib/demoAccounts.js`.
+- **Docs/tests** — `server/.env.example`, `docs/DEPLOYMENT.md`, Master Reference (env list, Section 10 API: config/identifier rows, Section 13 OTP rule), README, Swagger updated. New `server/tests/dualLogin.test.js` (10): phone+email login in matching modes, disabled modes rejected, config safe values, leftover-`OTP_CHANNEL` error, add-email/add-phone OTP flows (wrong OTP, then either login works), customer→restaurant pending + role upgrade, customer→rider registration (404 then pending), role returned for redirect. Existing suites updated to the mode vars. **Full suite: 190 tests passing (17 suites); client builds.**
+
+How to run:
+```
+cd server
+# in server/.env replace OTP_CHANNEL with e.g.:
+#   PHONE_OTP_MODE=fixed
+#   EMAIL_OTP_MODE=smtp   (plus SMTP_* / MAIL_FROM)  -- or EMAIL_OTP_MODE=off
+npm run seed
+npm test                  # 190 tests
+npm run dev
+
+cd client
+npm run dev             # http://localhost:5173  (landing -> Register your restaurant; /demo lists demo accounts)
+```
+New env vars: `PHONE_OTP_MODE`, `EMAIL_OTP_MODE`, `DEMO_OTP`, `DEMO_DB_NAME`. Removed: `OTP_CHANNEL`. No migrations (sparse indexes already exist).
+
+NEXT STEP:
+- Owner: update local `server/.env` (remove `OTP_CHANNEL`), verify a real SMTP send, then Phase 9 deployment with `DEMO_MODE=false` (or demo-only settings from DEPLOYMENT 9c).
+
+Ops note (same day, after Session 19): the long-running dev server's Atlas connection went stale — an OTP request took >15 s (OTP record written 23 s after its rate-limit record) while a fresh connection pinged in ~150 ms. Restarted the server (old nodemon tree stopped, fresh `node src/server.js` detached, logs in `%TEMP%\eatly-server.log`); phone OTP then answered in ~1 s and the email OTP (real Gmail SMTP) in ~5 s. If requests suddenly hang again, restart the dev server first. Local `.env` was also migrated (`OTP_CHANNEL=email` → `PHONE_OTP_MODE=fixed` + `EMAIL_OTP_MODE=smtp`).
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -918,3 +987,5 @@ NEXT STEP:
 | 15 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 9 Part A done (no deployment): production env guard, real MSG91 OTP + per-phone/IP limits, shared dev/seed safety + create-admin script, security fixes and review (trust proxy, body limits, order/geocode limits, docs off in prod, log masking, request ids), graceful shutdown + index sync + sweep lock + health DB check, optional Sentry with PII scrubbing, geocoding provider layer + cached proxy, legal pages + terms acceptance + deletion requests, network/error screens, PWA preview check, DEPLOYMENT.md + SECURITY_REVIEW.md, 22 new tests. | Owner deploys with DEPLOYMENT.md |
 | 16 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Email OTP login with Nodemailer: phone/email optional sparse-unique identifiers (at least one), OTP_CHANNEL fixed/sms/email with production guard and SMTP validation, mail.service interface with HTML/text template and masked logging, identifier-keyed hashed OTP with per-identifier/IP limits and 60 s cooldown, public /config, email-aware login screen with resend countdown, profile email + add phone, seed demo emails, DEPLOYMENT email section, Master Reference 6/10/13, 10 new tests (173 total). | Verify a real SMTP send, then deploy |
 | 17 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Fixed 4 failing auth tests: test setup now forces OTP_CHANNEL=fixed so the developer's server/.env (OTP_CHANNEL=email) no longer leaks random OTPs into tests; also fixed a rare emailAuth flake where a random requestId UUID contained "550". Full suite green: 173 tests, 15 suites. No product code or .env changed. | Verify a real SMTP send, then deploy |
+| 18 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Email OTP re-audited against real code (already correct from Session 16) and DEMO_MODE implemented: POST /auth/demo-login for seeded @demo.eatly.test roles, real demoMode in /config, production guard allows fixed OTP only in demo mode, one-click demo buttons on login, Swagger/.env.example/DEPLOYMENT 9c/Reference 4+10+13 updated, email fallbacks in admin displays. 7 new demo tests; full suite 180 passing, client builds. No new dependency, no deployment. | Verify a real SMTP send, then deploy (DEMO_MODE off) |
+| 19 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Dual login: OTP_CHANNEL replaced by PHONE_OTP_MODE + EMAIL_OTP_MODE (tabs per enabled mode, safe /config, DEMO_OTP/DEMO_DB_NAME prod guard, clear error on leftover OTP_CHANNEL); OTP-verified add phone/email endpoints + profile cards (removed identifiers from plain PATCH); partner entry points on landing/header/profile with /restaurant/register + /rider/register (rider guard fixed), pending-approval guidance, role redirects kept; /demo page + README + seed demo-account tables. 10 new tests; full suite 190 passing, client builds. No new dependency. | Update local .env (remove OTP_CHANNEL), verify real SMTP, then deploy |

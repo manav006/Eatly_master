@@ -39,15 +39,17 @@ describe('Users - profile', () => {
     expect(res.body.data.role).toBe('customer');
   });
 
-  test('PATCH /users/me updates name and email', async () => {
+  test('PATCH /users/me updates name/avatar but never identifiers', async () => {
     const res = await request(app)
       .patch('/api/v1/users/me')
       .set('Authorization', `Bearer ${token}`)
-      .send({ name: 'Asha Patel', email: 'asha@eatly.test' });
+      .send({ name: 'Asha Patel', avatarUrl: 'https://example.com/a.png', email: 'asha@eatly.test' });
 
     expect(res.status).toBe(200);
     expect(res.body.data.name).toBe('Asha Patel');
-    expect(res.body.data.email).toBe('asha@eatly.test');
+    expect(res.body.data.avatarUrl).toBe('https://example.com/a.png');
+    // Email can only be added through the OTP-verified identifier flow.
+    expect(res.body.data.email).toBe('');
   });
 });
 

@@ -517,15 +517,17 @@ export const swaggerDocument = {
     '/auth/otp/request': {
       post: {
         tags: ['Auth'],
-        summary: 'Send an OTP to a phone number (rate limited)',
+        summary: 'Send an OTP to a phone number or email (exactly one; rate limited)',
         requestBody: {
           required: true,
           content: {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['phone'],
-                properties: { phone: { type: 'string', example: '9000000002' } },
+                properties: {
+                  phone: { type: 'string', example: '9000000002' },
+                  email: { type: 'string', example: 'customer@demo.eatly.test' },
+                },
               },
             },
           },
@@ -546,9 +548,10 @@ export const swaggerDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['phone', 'otp'],
+                required: ['otp'],
                 properties: {
                   phone: { type: 'string', example: '9000000002' },
+                  email: { type: 'string', example: 'customer@demo.eatly.test' },
                   otp: { type: 'string', example: '123456' },
                   name: { type: 'string', example: 'Asha' },
                 },
@@ -574,6 +577,33 @@ export const swaggerDocument = {
             },
           },
           400: { description: 'Invalid or expired OTP' },
+        },
+      },
+    },
+    '/auth/demo-login': {
+      post: {
+        tags: ['Auth'],
+        summary: 'One-click demo login (DEMO_MODE only; seeded @demo.eatly.test accounts)',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['role'],
+                properties: {
+                  role: {
+                    type: 'string',
+                    enum: ['customer', 'restaurant_owner', 'rider', 'admin'],
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Access and refresh tokens for the demo account' },
+          404: { description: 'Demo mode is off, or the demo account was not seeded' },
         },
       },
     },
@@ -622,7 +652,7 @@ export const swaggerDocument = {
       },
       patch: {
         tags: ['Users'],
-        summary: 'Update name, email, avatar or FCM token',
+        summary: 'Update name, avatar or FCM token (phone/email need the OTP-verified identifier endpoints)',
         security: bearer,
         requestBody: {
           content: {
@@ -631,7 +661,6 @@ export const swaggerDocument = {
                 type: 'object',
                 properties: {
                   name: { type: 'string' },
-                  email: { type: 'string' },
                   avatarUrl: { type: 'string' },
                   fcmToken: { type: 'string' },
                 },
@@ -640,6 +669,52 @@ export const swaggerDocument = {
           },
         },
         responses: { 200: { description: 'Updated user' } },
+      },
+    },
+    '/users/me/identifiers/otp/request': {
+      post: {
+        tags: ['Users'],
+        summary: 'Send an OTP to a new phone or email to add to the signed-in account (exactly one)',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  phone: { type: 'string', example: '9000000002' },
+                  email: { type: 'string', example: 'customer@demo.eatly.test' },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'OTP stored' }, 400: { description: 'That login mode is disabled' } },
+      },
+    },
+    '/users/me/identifiers/otp/verify': {
+      post: {
+        tags: ['Users'],
+        summary: 'Verify the OTP and save the phone/email to the signed-in account (409 when already used)',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['otp'],
+                properties: {
+                  phone: { type: 'string' },
+                  email: { type: 'string' },
+                  otp: { type: 'string', example: '123456' },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Updated user' }, 409: { description: 'PHONE_IN_USE / EMAIL_IN_USE' } },
       },
     },
     '/users/me/addresses': {

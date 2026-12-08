@@ -1,23 +1,37 @@
 import { z } from 'zod';
-import { normalizePhone } from '../../utils/phone.js';
+import { phoneSchema, emailSchema } from '../auth/schema.js';
 
-const phoneSchema = z
-  .string()
-  .trim()
-  .regex(/^(\+?91)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number')
-  .transform(normalizePhone);
-
+// Phone/email are login identifiers: they can only be changed through the
+// OTP-verified identifier endpoints below, never through a plain profile save.
 export const updateMeSchema = z
   .object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60).optional(),
-    email: z.union([z.string().trim().email('Enter a valid email'), z.literal('')]).optional(),
-    phone: phoneSchema.optional(),
     avatarUrl: z.union([z.string().trim().url('Enter a valid URL'), z.literal('')]).optional(),
     fcmToken: z.string().trim().min(10, 'Invalid device token').optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'Provide at least one field to update',
   });
+
+// Exactly one identifier: { phone } OR { email }.
+const exactlyOne = (schema) =>
+  schema.refine((value) => Boolean(value.phone) !== Boolean(value.email), {
+    message: 'Send exactly one of phone or email',
+  });
+
+export const requestIdentifierOtpSchema = exactlyOne(
+  z.object({ phone: phoneSchema.optional(), email: emailSchema.optional() }).strict()
+);
+
+export const verifyIdentifierOtpSchema = exactlyOne(
+  z
+    .object({
+      phone: phoneSchema.optional(),
+      email: emailSchema.optional(),
+      otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits'),
+    })
+    .strict()
+);
 
 const locationSchema = z.object({
   type: z.literal('Point').optional(),

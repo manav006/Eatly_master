@@ -405,19 +405,18 @@ async function run() {
   console.log('[seed] Map centre (paste these into the location picker):');
   console.log(`[seed]   ${SEED_CENTER.label}  lat=${SEED_CENTER.lat}  lng=${SEED_CENTER.lng}`);
   console.log('');
-  console.log('[seed] Done. Log in with OTP 123456 in development.');
-  console.log('[seed] Demo phone numbers:');
+  const demoOtp = process.env.DEMO_OTP || env.demoOtp || '123456';
+  const restaurantByOwnerPhone = new Map(RESTAURANTS.map((spec) => [spec.ownerPhone, spec.name]));
+  console.log('');
+  console.log(`[seed] Done. Demo accounts (log in by phone or email with OTP ${demoOtp}; see /demo in the app):`);
+  console.log('[seed]   Role                 Name                 Phone            Email                        Restaurant');
   for (const data of DEMO_USERS) {
-    console.log(`[seed]   ${data.role.padEnd(16)} ${data.phone}`);
+    const restaurant = restaurantByOwnerPhone.get(data.phone) || '';
+    console.log(
+      `[seed]   ${data.role.padEnd(20)} ${data.name.padEnd(20)} ${data.phone.padEnd(16)} ${(data.email || '').padEnd(28)} ${restaurant}`
+    );
   }
-  console.log('[seed] Restaurant owner logins (for the /restaurant live orders board):');
-  for (const spec of RESTAURANTS) {
-    console.log(`[seed]   ${spec.name.padEnd(18)} ${spec.ownerPhone}`);
-  }
-  console.log('[seed] Rider logins (for /rider - approved, start offline):');
-  for (const spec of RIDERS) {
-    console.log(`[seed]   ${spec.phone}`);
-  }
+  console.log('[seed] Riders are approved and start offline (open /rider and tap Online).');
 }
 
 run().catch((error) => {

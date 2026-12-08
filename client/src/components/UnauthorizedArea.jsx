@@ -8,12 +8,20 @@ export default function UnauthorizedArea({ role }) {
       <p className="mt-2 text-amber-700">
         You are signed in as <span className="font-semibold">{role}</span>.
       </p>
-      <Link
-        to={areaPathForRole(role)}
-        className="mt-4 inline-block rounded-lg bg-eatly px-4 py-2 font-semibold text-white hover:bg-eatly-dark"
-      >
-        Go to my area
-      </Link>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Link
+          to={areaPathForRole(role)}
+          className="rounded-lg bg-eatly px-4 py-2 font-semibold text-white hover:bg-eatly-dark"
+        >
+          Go to my area
+        </Link>
+        <Link
+          to="/"
+          className="rounded-lg border border-eatly px-4 py-2 font-semibold text-eatly hover:bg-red-50"
+        >
+          Switch to customer view
+        </Link>
+      </div>
     </div>
   );
 }

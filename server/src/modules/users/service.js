@@ -27,28 +27,10 @@ export function getProfile(user) {
 export async function updateProfile(user, patch) {
   const { fcmToken, ...fields } = patch;
 
-  if (fields.phone) {
-    const taken = await User.exists({ phone: fields.phone, _id: { $ne: user._id } });
-    if (taken) {
-      throw new ApiError(409, 'PHONE_IN_USE', 'That phone number is already used by another account.');
-    }
-  }
-  if (fields.email) {
-    const taken = await User.exists({
-      email: fields.email.toLowerCase(),
-      _id: { $ne: user._id },
-    });
-    if (taken) {
-      throw new ApiError(409, 'EMAIL_IN_USE', 'That email is already used by another account.');
-    }
-  }
-  if (fields.email === '' && !user.phone && !fields.phone) {
-    throw new ApiError(
-      400,
-      'CONTACT_REQUIRED',
-      'Add a phone number before removing your email address.'
-    );
-  }
+  // Login identifiers (phone/email) are never changed here - they require
+  // OTP verification (see modules/auth/service.js identifier functions).
+  delete fields.phone;
+  delete fields.email;
 
   Object.assign(user, fields);
   if (fcmToken && !user.fcmTokens.includes(fcmToken)) {

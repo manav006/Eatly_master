@@ -1,4 +1,11 @@
-import { env, isProduction } from '../../config/env.js';
+import {
+  env,
+  isProduction,
+  isDemoMode,
+  currentPhoneOtpMode,
+  currentEmailOtpMode,
+  fixedOtpValue,
+} from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { generateOtp, hashOtp, otpMatches } from '../../utils/otp.js';
 import {
@@ -14,10 +21,8 @@ import { sendOtpEmail } from '../../services/mail.service.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 
-// Read at call time so tests can switch channels without re-importing.
-export function currentOtpChannel() {
-  return process.env.OTP_CHANNEL || env.otpChannel || 'fixed';
-}
+// Read at call time (mainly so tests can switch modes without re-importing).
+export { currentPhoneOtpMode, currentEmailOtpMode };
 
 export function identifierFrom({ phone, email } = {}) {
   if (phone) return { kind: 'phone', value: phone, key: `phone:${phone}` };
@@ -25,11 +30,11 @@ export function identifierFrom({ phone, email } = {}) {
   throw new ApiError(400, 'IDENTIFIER_REQUIRED', 'Send a phone number or an email address.');
 }
 
-// Email codes need the email channel. Phone keeps working with sms/fixed.
+// Dual login: phone and email modes are independent settings. A disabled
+// mode is rejected here; enabled modes map to the stored OTP channel.
 function channelFor(kind) {
-  const configured = currentOtpChannel();
   if (kind === 'email') {
-    if (configured !== 'email') {
+    if (currentEmailOtpMode() !== 'smtp') {
       throw new ApiError(
         400,
         'EMAIL_LOGIN_NOT_ENABLED',
@@ -38,7 +43,24 @@ function channelFor(kind) {
     }
     return 'email';
   }
-  return configured === 'email' ? 'sms' : configured;
+  const phoneMode = currentPhoneOtpMode();
+  if (phoneMode === 'off') {
+    throw new ApiError(
+      400,
+      'PHONE_LOGIN_NOT_ENABLED',
+      'Phone login is not enabled on this server. Please use your email address.'
+    );
+  }
+  return phoneMode; // 'fixed' | 'sms'
+}
+
+function fixedOtp() {
+  return fixedOtpValue();
+}
+
+// In production only the public demo fixed code may be shown to the client.
+function showDevOtp(channel) {
+  return !isProduction || (isDemoMode() && channel === 'fixed');
 }
 
 export async function recordOtpRequest(
@@ -48,6 +70,7 @@ export async function recordOtpRequest(
     identifierLimit = env.otpPhoneHourlyLimit,
     ipLimit = env.otpIpHourlyLimit,
     cooldownMs = (Number(env.otpResendCooldownSec) || 60) * 1000,
+    channel = 'fixed',
   } = {}
 ) {
   const now = Date.now();
@@ -89,22 +112,13 @@ export async function recordOtpRequest(
     );
   }
 
-  await OtpRequest.create({ identifier, ip: ip || '', channel: currentOtpChannel() });
+  await OtpRequest.create({ identifier, ip: ip || '', channel });
 }
 
-export async function requestOtp(input, ip = '') {
-  const { kind, value, key } = identifierFrom(input);
-  const channel = channelFor(kind);
-
-  await recordOtpRequest(key, ip, {
-    identifierLimit:
-      kind === 'email' ? env.otpEmailHourlyLimit : env.otpPhoneHourlyLimit,
-    ipLimit: env.otpIpHourlyLimit,
-    cooldownMs: (Number(env.otpResendCooldownSec) || 60) * 1000,
-  });
-
-  // Fixed OTP only exists for OTP_CHANNEL=fixed (development).
-  const otp = channel === 'fixed' ? env.devFixedOtp : generateOtp();
+// Store a fresh hashed OTP for an identifier and deliver it per channel.
+// The fixed channel sends nothing (dev/demo visitors use the known code).
+async function issueOtp({ key, value, channel }) {
+  const otp = channel === 'fixed' ? fixedOtp() : generateOtp();
 
   await Otp.deleteMany({ identifier: key });
   await Otp.create({
@@ -116,18 +130,24 @@ export async function requestOtp(input, ip = '') {
   });
 
   if (channel === 'email') await sendOtpEmail(value, otp);
-  else await sendOtpSms(value, otp);
+  else if (channel === 'sms') await sendOtpSms(value, otp);
 
+  return otp;
+}
+
+function otpRequestOptions(kind, channel) {
   return {
-    ...(kind === 'phone' ? { phone: value } : { email: value }),
+    identifierLimit:
+      kind === 'email' ? env.otpEmailHourlyLimit : env.otpPhoneHourlyLimit,
+    ipLimit: env.otpIpHourlyLimit,
+    cooldownMs: (Number(env.otpResendCooldownSec) || 60) * 1000,
     channel,
-    expiresInSeconds: env.otpTtlMinutes * 60,
-    ...(isProduction ? {} : { devOtp: otp }),
   };
 }
 
-export async function verifyOtp({ phone, email, otp, name }) {
-  const { kind, value, key } = identifierFrom({ phone, email });
+// Check an OTP against the stored record (expiry + attempts + hash). On
+// success the records for the identifier are deleted.
+async function checkOtp(key, otp) {
   const record = await Otp.findOne({ identifier: key }).sort({ createdAt: -1 });
 
   if (!record) {
@@ -148,6 +168,27 @@ export async function verifyOtp({ phone, email, otp, name }) {
   }
 
   await Otp.deleteMany({ identifier: key });
+  return record;
+}
+
+export async function requestOtp(input, ip = '') {
+  const { kind, value, key } = identifierFrom(input);
+  const channel = channelFor(kind);
+
+  await recordOtpRequest(key, ip, otpRequestOptions(kind, channel));
+  const otp = await issueOtp({ key, value, channel });
+
+  return {
+    ...(kind === 'phone' ? { phone: value } : { email: value }),
+    channel,
+    expiresInSeconds: env.otpTtlMinutes * 60,
+    ...(showDevOtp(channel) ? { devOtp: otp } : {}),
+  };
+}
+
+export async function verifyOtp({ phone, email, otp, name }) {
+  const { kind, value, key } = identifierFrom({ phone, email });
+  await checkOtp(key, otp);
 
   const find = kind === 'phone' ? { phone: value } : { email: value };
   let user = await User.findOne(find);
@@ -177,6 +218,73 @@ export async function verifyOtp({ phone, email, otp, name }) {
 
   const session = await issueSession(user);
   return { user, isNewUser, ...session };
+}
+
+// --- Add a login identifier to an existing account (profile page) --------
+// The identifier is only saved after its OTP is verified, and it must be
+// unique across users. The same OTP checks/limits as login apply.
+
+export async function requestIdentifierOtp(input, ip = '') {
+  const { kind, value, key } = identifierFrom(input);
+  const channel = channelFor(kind);
+  await recordOtpRequest(key, ip, otpRequestOptions(kind, channel));
+  const otp = await issueOtp({ key, value, channel });
+  return {
+    ...(kind === 'phone' ? { phone: value } : { email: value }),
+    channel,
+    expiresInSeconds: env.otpTtlMinutes * 60,
+    ...(showDevOtp(channel) ? { devOtp: otp } : {}),
+  };
+}
+
+export async function verifyIdentifierOtp(user, input) {
+  const { kind, value, key } = identifierFrom(input);
+  await checkOtp(key, input.otp);
+
+  const taken = await User.exists({ [kind]: value, _id: { $ne: user._id } });
+  if (taken) {
+    throw new ApiError(
+      409,
+      kind === 'phone' ? 'PHONE_IN_USE' : 'EMAIL_IN_USE',
+      kind === 'phone'
+        ? 'That phone number is already used by another account.'
+        : 'That email is already used by another account.'
+    );
+  }
+
+  user[kind] = value;
+  await user.save();
+  return user;
+}
+
+// One-click demo accounts (see seed/seed.js DEMO_USERS). DEMO_MODE only:
+// anyone who can reach a demo deployment can log in as these throwaway
+// accounts, so this must never be enabled with real data.
+export const DEMO_EMAILS = {
+  customer: 'customer@demo.eatly.test',
+  restaurant_owner: 'owner@demo.eatly.test',
+  rider: 'rider@demo.eatly.test',
+  admin: 'admin@demo.eatly.test',
+};
+
+export async function demoLogin(role) {
+  if (!isDemoMode()) {
+    throw new ApiError(404, 'DEMO_NOT_ENABLED', 'Demo login is not available on this server.');
+  }
+  const email = DEMO_EMAILS[role];
+  const user = await User.findOne({ email });
+  if (!user) {
+    throw new ApiError(
+      404,
+      'DEMO_USER_NOT_FOUND',
+      'Demo account not found. Run npm run seed on this server first.'
+    );
+  }
+  if (!user.isActive) {
+    throw new ApiError(403, 'ACCOUNT_BLOCKED', 'This account has been blocked. Please contact support.');
+  }
+  const session = await issueSession(user);
+  return { user, isNewUser: false, ...session };
 }
 
 async function issueSession(user, device = 'web') {

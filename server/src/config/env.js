@@ -34,9 +34,17 @@ export const env = {
   otpIpHourlyLimit: Number(process.env.OTP_IP_HOURLY_LIMIT || 20),
   otpEmailHourlyLimit: Number(process.env.OTP_EMAIL_HOURLY_LIMIT || 5),
   otpResendCooldownSec: Number(process.env.OTP_RESEND_COOLDOWN_SEC || 60),
-  // fixed | sms | email. Development defaults to the fixed OTP; production must
-  // choose sms or email (the startup guard refuses fixed).
-  otpChannel: process.env.OTP_CHANNEL || 'fixed',
+  // Phone and email login are independent: PHONE_OTP_MODE fixed|sms|off,
+  // EMAIL_OTP_MODE smtp|off. Development defaults to the fixed phone OTP.
+  phoneOtpMode: process.env.PHONE_OTP_MODE || 'fixed',
+  emailOtpMode: process.env.EMAIL_OTP_MODE || 'off',
+  demoOtp: process.env.DEMO_OTP || '123456',
+  demoDbName: process.env.DEMO_DB_NAME || '',
+  // Public portfolio demo only: enables one-click demo logins (seeded
+  // @demo.eatly.test accounts) and allows the fixed phone OTP in production
+  // when the database is also DEMO_DB_NAME. Never enable on a deployment
+  // with real users or real data.
+  demoMode: process.env.DEMO_MODE === 'true',
 
   smtpHost: process.env.SMTP_HOST || '',
   smtpPort: Number(process.env.SMTP_PORT || 587),
@@ -66,6 +74,24 @@ export const env = {
 export const cloudinaryConfigured = Boolean(
   env.cloudinaryCloudName && env.cloudinaryApiKey && env.cloudinaryApiSecret
 );
+
+// Read at call time so tests can toggle these without re-importing.
+export function isDemoMode(source = process.env) {
+  return source.DEMO_MODE === 'true';
+}
+
+export function currentPhoneOtpMode(source = process.env) {
+  return source.PHONE_OTP_MODE || env.phoneOtpMode || 'fixed';
+}
+
+export function currentEmailOtpMode(source = process.env) {
+  return source.EMAIL_OTP_MODE || env.emailOtpMode || 'off';
+}
+
+// The fixed phone OTP value: DEMO_OTP in demo mode, DEV_FIXED_OTP otherwise.
+export function fixedOtpValue(source = process.env) {
+  return isDemoMode(source) ? source.DEMO_OTP || env.demoOtp || '123456' : source.DEV_FIXED_OTP || env.devFixedOtp || '123456';
+}
 
 export const isProduction = env.nodeEnv === 'production';
 export const isTest = env.nodeEnv === 'test';

@@ -107,7 +107,7 @@ export default function AdminCustomers() {
               <li key={entry._id} className="py-2 text-sm">
                 <p className="font-semibold">
                   {entry.name || 'Unnamed'}{' '}
-                  <span className="text-xs font-normal text-gray-400">{entry.phone}</span>{' '}
+                  <span className="text-xs font-normal text-gray-400">{entry.phone || entry.email}</span>{' '}
                   <span className="text-xs font-normal text-gray-400">({entry.role})</span>
                 </p>
                 <p className="text-xs text-gray-500">
@@ -173,8 +173,8 @@ export default function AdminCustomers() {
         title={target?.isActive ? 'Block this customer?' : 'Unblock this customer?'}
         message={
           target?.isActive
-            ? `${target?.name || target?.phone} will be logged out and cannot log in until unblocked.`
-            : `${target?.name || target?.phone} can log in again.`
+            ? `${target?.name || target?.email || target?.phone} will be logged out and cannot log in until unblocked.`
+            : `${target?.name || target?.email || target?.phone} can log in again.`
         }
         confirmLabel={target?.isActive ? 'Block' : 'Unblock'}
         tone={target?.isActive ? 'danger' : 'primary'}

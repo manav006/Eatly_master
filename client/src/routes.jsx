@@ -18,6 +18,7 @@ import RestaurantHome from './areas/restaurant/RestaurantHome.jsx';
 import RestaurantReviews from './areas/restaurant/RestaurantReviews.jsx';
 import AdminLayout from './areas/admin/AdminLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import DemoPage from './pages/DemoPage.jsx';
 import LegalPage from './areas/legal/LegalPage.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './components/NotFound.jsx';
@@ -51,6 +52,7 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/demo" element={<DemoPage />} />
 
       {/* Public legal and information pages (linked from the footer and profile). */}
       <Route path="/legal/privacy" element={<LegalPage kind="privacy" />} />
@@ -134,7 +136,7 @@ export default function AppRoutes() {
       <Route
         path="/profile"
         element={
-          <ProtectedRoute area="customer">
+          <ProtectedRoute area="profile">
             <ProfilePage />
           </ProtectedRoute>
         }
@@ -173,6 +175,14 @@ export default function AppRoutes() {
         }
       />
       <Route
+        path="/restaurant/register"
+        element={
+          <ProtectedRoute area="restaurant">
+            <RestaurantHome />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/restaurant/*"
         element={
           <ProtectedRoute area="restaurant">
@@ -185,6 +195,16 @@ export default function AppRoutes() {
         element={
           <ProtectedRoute area="rider">
             <NotificationsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/rider/register"
+        element={
+          <ProtectedRoute area="rider">
+            <Suspense fallback={<PageFallback />}>
+              <RiderHome />
+            </Suspense>
           </ProtectedRoute>
         }
       />

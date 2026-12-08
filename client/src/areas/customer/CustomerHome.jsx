@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { fetchHome, fetchRestaurants } from '../../api/discovery.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import LocationBar from '../../components/LocationBar.jsx';
+import PartnerLinks from '../../components/PartnerLinks.jsx';
 import LocationRequired from '../../components/LocationRequired.jsx';
 import RestaurantCard from '../../components/RestaurantCard.jsx';
 import { RestaurantListSkeleton, ChipsSkeleton } from '../../components/Skeletons.jsx';
@@ -57,6 +58,9 @@ export default function CustomerHome() {
       <div>
         <LocationBar />
         <LocationRequired />
+        <div className="px-4 pt-4">
+          <PartnerLinks />
+        </div>
       </div>
     );
   }
@@ -78,6 +82,8 @@ export default function CustomerHome() {
       </div>
 
       <div className="mt-4 space-y-6 px-4">
+        <PartnerLinks />
+
         {homeQuery.isLoading ? (
           <ChipsSkeleton />
         ) : homeQuery.isError ? (

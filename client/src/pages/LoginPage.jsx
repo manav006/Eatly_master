@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { fetchPublicConfig, requestOtp, verifyOtp } from '../api/auth.js';
+import { demoLogin, fetchPublicConfig, requestOtp, verifyOtp } from '../api/auth.js';
 import { acceptTerms, updateMe } from '../api/users.js';
 import { useAuthStore } from '../store/authStore.js';
 import { areaPathForRole, TERMS_VERSION } from '../lib/constants.js';
@@ -11,10 +11,16 @@ const RESEND_SECONDS = 60;
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setSession, setUser } = useAuthStore();
+  const { setSession, setUser, accessToken, user: sessionUser } = useAuthStore();
 
   const [step, setStep] = useState('phone');
-  const [otpChannel, setOtpChannel] = useState('fixed');
+  const [tab, setTab] = useState('phone');
+  const [phoneOtpMode, setPhoneOtpMode] = useState('fixed');
+  const [emailOtpMode, setEmailOtpMode] = useState('off');
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [demoOtpHint, setDemoOtpHint] = useState('');
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoBusy, setDemoBusy] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -25,14 +31,33 @@ export default function LoginPage() {
   const [agreed, setAgreed] = useState(false);
   const [resendIn, setResendIn] = useState(0);
 
-  const isEmail = otpChannel === 'email';
+  const phoneEnabled = phoneOtpMode !== 'off';
+  const emailEnabled = emailOtpMode === 'smtp';
+  const isEmail = tab === 'email';
   const identifier = isEmail ? email : phone;
   const from = location.state?.from || null;
 
   useEffect(() => {
     fetchPublicConfig()
-      .then((config) => setOtpChannel(config.otpChannel || 'fixed'))
-      .catch(() => {});
+      .then((config) => {
+        const nextPhoneMode = config.phoneOtpMode || 'fixed';
+        const nextEmailMode = config.emailOtpMode || 'off';
+        setPhoneOtpMode(nextPhoneMode);
+        setEmailOtpMode(nextEmailMode);
+        setDemoMode(Boolean(config.demoMode));
+        setDemoOtpHint(config.demoOtp || '');
+        if (nextPhoneMode === 'off' && nextEmailMode === 'smtp') setTab('email');
+      })
+      .catch(() => {})
+      .finally(() => setConfigLoaded(true));
+  }, []);
+
+  // Arriving here already logged in via a demo button (e.g. from /demo)
+  // still needs the first-login Terms acceptance.
+  useEffect(() => {
+    if (accessToken && sessionUser && !sessionUser.acceptedTermsAt) setStep('terms');
+    // Only on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -111,6 +136,21 @@ export default function LoginPage() {
     }
   }
 
+  // One-click demo login (DEMO_MODE servers only, seeded demo accounts).
+  async function handleDemoLogin(role) {
+    setError('');
+    setDemoBusy(role);
+    try {
+      const data = await demoLogin(role);
+      setSession(data);
+      proceed(data.user);
+    } catch (err) {
+      setError(apiErrorMessage(err));
+    } finally {
+      setDemoBusy('');
+    }
+  }
+
   async function handleName(event) {
     event.preventDefault();
     setError('');
@@ -163,8 +203,38 @@ export default function LoginPage() {
           <div className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
         )}
 
+        {step === 'phone' && configLoaded && !phoneEnabled && !emailEnabled && (
+          <p className="mt-6 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Login is not available on this server right now. Please try again later.
+          </p>
+        )}
+
         {step === 'phone' && (
           <form className="mt-6 space-y-4" onSubmit={handleRequest}>
+            {phoneEnabled && emailEnabled && (
+              <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Login method">
+                {[
+                  ['phone', 'Phone'],
+                  ['email', 'Email'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === value}
+                    onClick={() => {
+                      setTab(value);
+                      setError('');
+                    }}
+                    className={`rounded-md px-3 py-2 text-sm font-semibold ${
+                      tab === value ? 'bg-white text-eatly shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             {isEmail ? (
               <label className="block">
                 <span className="text-sm font-medium text-gray-700">Email address</span>
@@ -194,6 +264,9 @@ export default function LoginPage() {
                 />
               </label>
             )}
+            {!isEmail && phoneOtpMode === 'fixed' && demoOtpHint && (
+              <p className="text-sm text-gray-500">Demo: use OTP {demoOtpHint}</p>
+            )}
             <button
               type="submit"
               disabled={loading}
@@ -201,6 +274,31 @@ export default function LoginPage() {
             >
               {loading ? 'Sending...' : isEmail ? 'Email me a code' : 'Send OTP'}
             </button>
+            {demoMode && (
+              <div className="rounded-lg border border-dashed border-gray-300 p-3">
+                <p className="mb-2 text-sm font-medium text-gray-700">
+                  Just looking around? One-click demo login:
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    ['customer', 'Demo customer'],
+                    ['restaurant_owner', 'Demo restaurant'],
+                    ['rider', 'Demo rider'],
+                    ['admin', 'Demo admin'],
+                  ].map(([role, label]) => (
+                    <button
+                      key={role}
+                      type="button"
+                      disabled={Boolean(demoBusy)}
+                      onClick={() => handleDemoLogin(role)}
+                      className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      {demoBusy === role ? 'Logging in...' : label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </form>
         )}
 
