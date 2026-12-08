@@ -14,14 +14,14 @@ const SEED_CENTER = { lat: 22.3, lng: 73.36, label: 'Parul University, Waghodia 
 const RIDER_SEED_LOCATION = { lat: 22.3, lng: 73.36, label: 'Parul University, Waghodia' };
 
 const DEMO_USERS = [
-  { phone: '+919000000001', name: 'Eatly Admin', role: 'admin', email: 'admin@eatly.test' },
-  { phone: '+919000000002', name: 'Asha Customer', role: 'customer', email: 'asha@eatly.test' },
-  { phone: '+919000000003', name: 'Ravi Customer', role: 'customer', email: 'ravi@eatly.test' },
-  { phone: '+919000000004', name: 'Sam Rider', role: 'rider', email: 'sam.rider@eatly.test' },
-  { phone: '+919000000005', name: 'Neha Rider', role: 'rider', email: 'neha.rider@eatly.test' },
-  { phone: '+919000000006', name: 'Maharaja Owner', role: 'restaurant_owner', email: 'maharaja@eatly.test' },
-  { phone: '+919000000007', name: 'Pizza Owner', role: 'restaurant_owner', email: 'pizza@eatly.test' },
-  { phone: '+919000000008', name: 'Biryani Owner', role: 'restaurant_owner', email: 'biryani@eatly.test' },
+  { phone: '+919000000001', name: 'Eatly Admin', role: 'admin', email: 'admin@demo.eatly.test' },
+  { phone: '+919000000002', name: 'Asha Customer', role: 'customer', email: 'customer@demo.eatly.test' },
+  { phone: '+919000000003', name: 'Ravi Customer', role: 'customer', email: 'customer2@demo.eatly.test' },
+  { phone: '+919000000004', name: 'Sam Rider', role: 'rider', email: 'rider@demo.eatly.test' },
+  { phone: '+919000000005', name: 'Neha Rider', role: 'rider', email: 'rider2@demo.eatly.test' },
+  { phone: '+919000000006', name: 'Maharaja Owner', role: 'restaurant_owner', email: 'owner@demo.eatly.test' },
+  { phone: '+919000000007', name: 'Pizza Owner', role: 'restaurant_owner', email: 'owner2@demo.eatly.test' },
+  { phone: '+919000000008', name: 'Biryani Owner', role: 'restaurant_owner', email: 'owner3@demo.eatly.test' },
 ];
 
 const RIDERS = [

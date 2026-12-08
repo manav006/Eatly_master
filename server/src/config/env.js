@@ -32,6 +32,17 @@ export const env = {
   otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS || 5),
   otpPhoneHourlyLimit: Number(process.env.OTP_PHONE_HOURLY_LIMIT || 5),
   otpIpHourlyLimit: Number(process.env.OTP_IP_HOURLY_LIMIT || 20),
+  otpEmailHourlyLimit: Number(process.env.OTP_EMAIL_HOURLY_LIMIT || 5),
+  otpResendCooldownSec: Number(process.env.OTP_RESEND_COOLDOWN_SEC || 60),
+  // fixed | sms | email. Development defaults to the fixed OTP; production must
+  // choose sms or email (the startup guard refuses fixed).
+  otpChannel: process.env.OTP_CHANNEL || 'fixed',
+
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: Number(process.env.SMTP_PORT || 587),
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPass: process.env.SMTP_PASS || '',
+  mailFrom: process.env.MAIL_FROM || '',
 
   msg91AuthKey: process.env.MSG91_AUTH_KEY || '',
   msg91TemplateId: process.env.MSG91_TEMPLATE_ID || '',

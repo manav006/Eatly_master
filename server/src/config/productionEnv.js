@@ -9,6 +9,32 @@ const notLocalhost = (value) => {
   }
 };
 
+export const OTP_CHANNELS = ['fixed', 'sms', 'email'];
+
+// Checks that apply whenever a channel is chosen (also outside production).
+export function validateOtpChannelConfig(source = process.env) {
+  const channel = source.OTP_CHANNEL || 'fixed';
+  const errors = [];
+
+  if (channel === 'email') {
+    for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM']) {
+      if (!source[key]) errors.push(`${key}: required when OTP_CHANNEL=email`);
+    }
+    const port = Number(source.SMTP_PORT || 587);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      errors.push('SMTP_PORT: must be a port number (1-65535) when OTP_CHANNEL=email');
+    }
+  }
+
+  if (channel === 'sms') {
+    for (const key of ['MSG91_AUTH_KEY', 'MSG91_TEMPLATE_ID']) {
+      if (!source[key]) errors.push(`${key}: required when OTP_CHANNEL=sms`);
+    }
+  }
+
+  return { channel, ok: errors.length === 0, errors };
+}
+
 // In production every value must be real: no dev fallbacks, no fixed OTP.
 const productionSchema = z
   .object({
@@ -19,8 +45,14 @@ const productionSchema = z
       .string()
       .url('CLIENT_URL must be a full URL')
       .refine(notLocalhost, 'CLIENT_URL must not point at localhost in production'),
-    MSG91_AUTH_KEY: z.string().trim().min(1, 'MSG91_AUTH_KEY is required (real OTP SMS)'),
-    MSG91_TEMPLATE_ID: z.string().trim().min(1, 'MSG91_TEMPLATE_ID is required (real OTP SMS)'),
+    OTP_CHANNEL: z.enum(OTP_CHANNELS).optional(),
+    MSG91_AUTH_KEY: z.string().trim().optional(),
+    MSG91_TEMPLATE_ID: z.string().trim().optional(),
+    SMTP_HOST: z.string().trim().optional(),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+    SMTP_USER: z.string().trim().optional(),
+    SMTP_PASS: z.string().optional(),
+    MAIL_FROM: z.string().trim().optional(),
     CLOUDINARY_CLOUD_NAME: z.string().trim().min(1, 'CLOUDINARY_CLOUD_NAME is required'),
     CLOUDINARY_API_KEY: z.string().trim().min(1, 'CLOUDINARY_API_KEY is required'),
     CLOUDINARY_API_SECRET: z.string().trim().min(1, 'CLOUDINARY_API_SECRET is required'),
@@ -43,12 +75,22 @@ const productionSchema = z
 // print every problem at once (instead of one at a time).
 export function validateProductionEnv(source = process.env) {
   const parsed = productionSchema.safeParse(source);
-  if (parsed.success) return { ok: true, errors: [] };
-  const errors = parsed.error.issues.map((issue) => {
-    const key = issue.path.join('.') || 'env';
-    return `${key}: ${issue.message}`;
-  });
-  return { ok: false, errors };
+  const errors = parsed.success
+    ? []
+    : parsed.error.issues.map((issue) => {
+        const key = issue.path.join('.') || 'env';
+        return `${key}: ${issue.message}`;
+      });
+
+  const channel = source.OTP_CHANNEL || 'fixed';
+  if (channel === 'fixed') {
+    errors.push(
+      'OTP_CHANNEL: must be sms or email in production (fixed OTP is development only)'
+    );
+  }
+  errors.push(...validateOtpChannelConfig(source).errors);
+
+  return { ok: errors.length === 0, errors: [...new Set(errors)] };
 }
 
 export function assertProductionEnv(source = process.env) {
@@ -59,5 +101,20 @@ export function assertProductionEnv(source = process.env) {
     for (const error of errors) console.error(`[config]   - ${error}`);
     console.error('[config] See docs/DEPLOYMENT.md and server/.env.example.');
     throw new Error('Invalid production configuration');
+  }
+}
+
+// Called at startup in every environment: email/sms channels need their keys.
+export function assertOtpChannelConfig(source = process.env) {
+  const channel = source.OTP_CHANNEL || 'fixed';
+  if (channel === 'fixed' && source.NODE_ENV === 'production') {
+    console.error('[config] OTP_CHANNEL=fixed is not allowed in production. Use sms or email.');
+    throw new Error('Invalid OTP channel configuration');
+  }
+  const { ok, errors } = validateOtpChannelConfig(source);
+  if (!ok) {
+    console.error(`[config] OTP_CHANNEL=${channel} is not configured correctly:`);
+    for (const error of errors) console.error(`[config]   - ${error}`);
+    throw new Error('Invalid OTP channel configuration');
   }
 }

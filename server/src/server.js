@@ -2,7 +2,7 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import app from './app.js';
 import { env, isProduction } from './config/env.js';
-import { assertProductionEnv } from './config/productionEnv.js';
+import { assertProductionEnv, assertOtpChannelConfig } from './config/productionEnv.js';
 import { connectDatabase } from './config/db.js';
 import { checkRequiredIndexes } from './config/indexes.js';
 import { ensureDefaultSettings } from './modules/settings/service.js';
@@ -12,6 +12,7 @@ import { initSentry, captureException } from './monitoring/sentry.js';
 import { logger } from './utils/logger.js';
 
 assertProductionEnv();
+assertOtpChannelConfig();
 await initSentry();
 
 let httpServer = null;
@@ -72,6 +73,7 @@ async function start() {
       port: env.port,
       clientUrl: env.clientUrl,
       trustProxy: env.trustProxy,
+      otpChannel: process.env.OTP_CHANNEL || env.otpChannel,
     });
     logger.info(`[server] Health: http://localhost:${env.port}/api/v1/health`);
     logger.info('[server] Socket.IO ready on the same port (order updates in real time)');

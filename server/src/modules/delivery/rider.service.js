@@ -159,7 +159,7 @@ export async function registerRider(user, payload) {
   await notifyAdmins({
     type: 'approval_pending',
     title: 'New delivery partner waiting for approval',
-    body: `${user.name || user.phone} submitted delivery partner KYC.`,
+    body: `${user.name || user.email || user.phone || 'A user'} submitted delivery partner KYC.`,
   });
 
   return profile;

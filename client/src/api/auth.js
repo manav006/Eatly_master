@@ -1,12 +1,18 @@
 import api from './client.js';
 
-export async function requestOtp(phone) {
-  const { data } = await api.post('/auth/otp/request', { phone });
+// payload is { phone } or { email } - exactly one identifier.
+export async function requestOtp(payload) {
+  const { data } = await api.post('/auth/otp/request', payload);
   return data.data;
 }
 
 export async function verifyOtp(payload) {
   const { data } = await api.post('/auth/otp/verify', payload);
+  return data.data;
+}
+
+export async function fetchPublicConfig() {
+  const { data } = await api.get('/config');
   return data.data;
 }
 

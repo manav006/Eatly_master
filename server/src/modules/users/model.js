@@ -20,8 +20,10 @@ const addressSchema = new mongoose.Schema(
 
 const userSchema = new mongoose.Schema(
   {
-    phone: { type: String, required: true, unique: true, trim: true },
-    email: { type: String, lowercase: true, trim: true, default: '' },
+    // Phone and email are each optional, but at least one is required.
+    // Missing values must stay "absent" (not null/'') for the sparse unique indexes.
+    phone: { type: String, trim: true },
+    email: { type: String, lowercase: true, trim: true },
     name: { type: String, trim: true, default: '' },
     role: { type: String, enum: Object.values(ROLES), default: ROLES.CUSTOMER },
     avatarUrl: { type: String, trim: true, default: '' },
@@ -36,6 +38,18 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// Sparse: a user may have only a phone, only an email, or both.
+userSchema.index({ phone: 1 }, { unique: true, sparse: true });
+userSchema.index({ email: 1 }, { unique: true, sparse: true });
+
+userSchema.pre('validate', function requireContact(next) {
+  if (!this.phone && !this.email) {
+    next(new Error('A phone number or an email address is required'));
+    return;
+  }
+  next();
+});
 
 export const User = mongoose.model('User', userSchema);
 export { addressSchema };

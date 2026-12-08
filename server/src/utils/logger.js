@@ -11,6 +11,14 @@ export function maskPhone(value) {
   });
 }
 
+// asha@example.com -> as***@example.com
+export function maskEmail(value) {
+  return String(value ?? '').replace(
+    /([^@\s]{1,2})[^@\s]*(@[^@\s]+)/g,
+    (_match, start, domain) => `${start}***${domain}`
+  );
+}
+
 function scrubValue(value, depth = 0) {
   if (value === null || value === undefined) return value;
   if (depth > 4) return '[deep]';

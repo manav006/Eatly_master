@@ -1,9 +1,17 @@
 import { z } from 'zod';
+import { normalizePhone } from '../../utils/phone.js';
+
+const phoneSchema = z
+  .string()
+  .trim()
+  .regex(/^(\+?91)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number')
+  .transform(normalizePhone);
 
 export const updateMeSchema = z
   .object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60).optional(),
     email: z.union([z.string().trim().email('Enter a valid email'), z.literal('')]).optional(),
+    phone: phoneSchema.optional(),
     avatarUrl: z.union([z.string().trim().url('Enter a valid URL'), z.literal('')]).optional(),
     fcmToken: z.string().trim().min(10, 'Invalid device token').optional(),
   })

@@ -66,7 +66,8 @@ to start** when any of these is wrong:
 - `JWT_SECRET` or `JWT_REFRESH_SECRET` is shorter than 32 characters (or they are equal)
 - `CLIENT_URL` is missing, not a URL, or points at localhost
 - `DEV_FIXED_OTP` is set (even to `123456`)
-- `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` is missing (real OTP needs them)
+- `OTP_CHANNEL` is `fixed` (or unset) - it must be `sms` or `email`
+- the keys for the chosen channel are missing: `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID` for `sms`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` for `email`
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` is missing
 
 You can try it safely:
@@ -97,8 +98,11 @@ Remove-Item Env:NODE_ENV
 | `DEV_FIXED_OTP` | **must be unset** | Development fixed OTP only |
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL_DAYS` | no | Defaults `15m`, `30` days |
 | `OTP_TTL_MINUTES`, `OTP_MAX_ATTEMPTS` | no | Defaults 5 minutes, 5 attempts |
-| `OTP_PHONE_HOURLY_LIMIT`, `OTP_IP_HOURLY_LIMIT` | no | Defaults 5 per phone, 20 per IP per hour |
-| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID` | key + template yes | Real OTP SMS |
+| `OTP_PHONE_HOURLY_LIMIT`, `OTP_IP_HOURLY_LIMIT`, `OTP_EMAIL_HOURLY_LIMIT` | no | Defaults 5 per phone/email, 20 per IP per hour |
+| `OTP_RESEND_COOLDOWN_SEC` | no | Seconds before a code can be resent (default 60) |
+| `OTP_CHANNEL` | yes | `sms` or `email` in production (`fixed` is development only) |
+| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID` | for `sms` | SMS OTP |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for `email` | Email OTP (see section 9b) |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | yes | Images and private KYC documents |
 | `BANK_ENCRYPTION_KEY` | recommended | Encrypts bank account numbers (falls back to `JWT_SECRET`) |
 | `MAX_UPLOAD_MB` | no | Upload size cap, default 5 |
@@ -204,6 +208,57 @@ The PWA needs **HTTPS** to install and to use GPS - both hosts give you that.
 4. In production the OTP is a random 6 digits, stored only as an HMAC hash, valid 5 minutes,
    5 attempts, and limited per phone and per IP. In development `DEV_FIXED_OTP=123456` is used and
    logged to your terminal - never in production.
+
+---
+
+## 9b. Email OTP setup (Nodemailer)
+
+Email login is an alternative to SMS. Set:
+
+```
+OTP_CHANNEL=email
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=you@gmail.com
+SMTP_PASS=your-16-character-app-password
+MAIL_FROM=Eatly <you@gmail.com>
+```
+
+`MAIL_FROM` must be an address the SMTP account is allowed to send as.
+
+### Gmail (fine for testing, not for a busy launch)
+
+1. Turn on 2-Step Verification for the Google account.
+2. Google Account → Security → **App passwords** → create one for "Mail".
+3. Copy the 16-character password into `SMTP_PASS` (spaces can be removed).
+4. `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` = the Gmail address.
+5. Gmail has daily sending limits; use a real provider when you have users.
+
+### Free SMTP providers
+
+Create an account, verify your sending domain, then use their SMTP settings:
+
+| Provider | Host / port | Notes |
+|---|---|---|
+| Brevo | `smtp-relay.brevo.com` / 587 | Free daily emails; password is an SMTP key |
+| Resend | `smtp.resend.com` / 587 | Password is your API key, user is `resend` |
+| Zoho Mail | `smtp.zoho.in` / 587 | Needs a mailbox |
+| Mailtrap | `sandbox.smtp.mailtrap.io` / 587 | Testing only - does not deliver to real people |
+
+### If your host blocks SMTP ports
+
+Some free hosts block outbound port 25 (always) and sometimes 465/587. Symptoms: the API returns
+`EMAIL_SEND_FAILED` while the same settings work on your laptop.
+
+What to do:
+1. Try port **587** (STARTTLS) or **465** (SSL) or **2525** if your provider offers it.
+2. If the host still blocks SMTP, use a provider HTTP API instead (Brevo, Resend, SendGrid) and swap
+   the transport inside `server/src/services/mail.service.js` - the rest of the app only calls
+   `sendOtpEmail(to, otp)`.
+3. Or host the API where outbound SMTP is allowed (a paid instance or another provider).
+
+Test it: open the login page (it shows an email field when the API reports `otpChannel: "email"`),
+enter your address, and check the inbox and spam folder. The API logs only a masked address.
 
 ---
 

@@ -25,6 +25,7 @@ const validProductionEnv = {
   JWT_SECRET: 'a'.repeat(40),
   JWT_REFRESH_SECRET: 'b'.repeat(40),
   CLIENT_URL: 'https://eatly.in',
+  OTP_CHANNEL: 'sms',
   MSG91_AUTH_KEY: 'msg91-key',
   MSG91_TEMPLATE_ID: 'template-id',
   CLOUDINARY_CLOUD_NAME: 'eatly',
@@ -88,6 +89,39 @@ describe('production config guard', () => {
     expect(ok).toBe(false);
     expect(errors.join('\n')).toMatch(/MONGODB_URI/);
     expect(errors.join('\n')).toMatch(/MSG91_AUTH_KEY/);
+  });
+
+  test('refuses OTP_CHANNEL=fixed in production', () => {
+    const { ok, errors } = validateProductionEnv({
+      ...validProductionEnv,
+      OTP_CHANNEL: 'fixed',
+    });
+    expect(ok).toBe(false);
+    expect(errors.join('\n')).toMatch(/OTP_CHANNEL/);
+  });
+
+  test('refuses the email channel without SMTP settings and accepts it with them', () => {
+    const missing = validateProductionEnv({
+      ...validProductionEnv,
+      OTP_CHANNEL: 'email',
+      MSG91_AUTH_KEY: '',
+      MSG91_TEMPLATE_ID: '',
+    });
+    expect(missing.ok).toBe(false);
+    expect(missing.errors.join('\n')).toMatch(/SMTP_HOST/);
+
+    const complete = validateProductionEnv({
+      ...validProductionEnv,
+      OTP_CHANNEL: 'email',
+      MSG91_AUTH_KEY: '',
+      MSG91_TEMPLATE_ID: '',
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'demo@eatly.in',
+      SMTP_PASS: 'app-password',
+      MAIL_FROM: 'Eatly <demo@eatly.in>',
+    });
+    expect(complete).toEqual({ ok: true, errors: [] });
   });
 });
 
@@ -158,30 +192,36 @@ describe('OTP request limits', () => {
   test('limits per phone', async () => {
     const phone = '+919700000030';
     for (let i = 0; i < 3; i += 1) {
-      await recordOtpRequest(phone, '10.0.0.1', { phoneLimit: 3, ipLimit: 100 });
+      await recordOtpRequest(phone, '10.0.0.1', { identifierLimit: 3, ipLimit: 100, cooldownMs: 0 });
     }
     await expect(
-      recordOtpRequest(phone, '10.0.0.1', { phoneLimit: 3, ipLimit: 100 })
+      recordOtpRequest(phone, '10.0.0.1', { identifierLimit: 3, ipLimit: 100, cooldownMs: 0 })
     ).rejects.toMatchObject({ statusCode: 429, code: 'OTP_RATE_LIMITED' });
   });
 
   test('limits per IP across different phones', async () => {
     for (let i = 0; i < 2; i += 1) {
-      await recordOtpRequest(`+91970000004${i}`, '10.0.0.2', { phoneLimit: 100, ipLimit: 2 });
+      await recordOtpRequest(`+91970000004${i}`, '10.0.0.2', {
+        identifierLimit: 100,
+        ipLimit: 2,
+        cooldownMs: 0,
+      });
     }
     await expect(
-      recordOtpRequest('+919700000049', '10.0.0.2', { phoneLimit: 100, ipLimit: 2 })
+      recordOtpRequest('+919700000049', '10.0.0.2', {
+        identifierLimit: 100,
+        ipLimit: 2,
+        cooldownMs: 0,
+      })
     ).rejects.toMatchObject({ statusCode: 429, code: 'OTP_RATE_LIMITED' });
   });
 
-  test('the OTP endpoint returns 429 after five requests for one phone', async () => {
-    for (let i = 0; i < 5; i += 1) {
-      const res = await request(app).post(`${API}/auth/otp/request`).send({ phone: '9700000055' });
-      expect(res.status).toBe(200);
-    }
-    const sixth = await request(app).post(`${API}/auth/otp/request`).send({ phone: '9700000055' });
-    expect(sixth.status).toBe(429);
-    expect(sixth.body.error.code).toBe('OTP_RATE_LIMITED');
+  test('the OTP endpoint enforces the 60 second resend cooldown', async () => {
+    const first = await request(app).post(`${API}/auth/otp/request`).send({ phone: '9700000055' });
+    expect(first.status).toBe(200);
+    const second = await request(app).post(`${API}/auth/otp/request`).send({ phone: '9700000055' });
+    expect(second.status).toBe(429);
+    expect(second.body.error.code).toBe('OTP_RESEND_COOLDOWN');
   });
 });
 
@@ -274,3 +314,4 @@ describe('error responses', () => {
     expect(res.body.error.message).toBe('secret database detail');
   });
 });
+

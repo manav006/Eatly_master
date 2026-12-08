@@ -2,7 +2,9 @@ import mongoose from 'mongoose';
 
 const otpSchema = new mongoose.Schema(
   {
-    phone: { type: String, required: true, index: true, trim: true },
+    // "phone:+91..." or "email:user@example.com"
+    identifier: { type: String, required: true, index: true, trim: true },
+    channel: { type: String, enum: ['fixed', 'sms', 'email'], default: 'sms' },
     otpHash: { type: String, required: true },
     attempts: { type: Number, default: 0 },
     expiresAt: { type: Date, required: true },
@@ -10,6 +12,7 @@ const otpSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+otpSchema.index({ identifier: 1, createdAt: -1 });
 otpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const refreshTokenSchema = new mongoose.Schema(
@@ -28,13 +31,14 @@ refreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 // Redis (TTL deletes the rows after an hour).
 const otpRequestSchema = new mongoose.Schema(
   {
-    phone: { type: String, required: true, trim: true },
+    identifier: { type: String, required: true, trim: true },
+    channel: { type: String, enum: ['fixed', 'sms', 'email'], default: 'sms' },
     ip: { type: String, default: '' },
   },
   { timestamps: true }
 );
 otpRequestSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 });
-otpRequestSchema.index({ phone: 1, createdAt: -1 });
+otpRequestSchema.index({ identifier: 1, createdAt: -1 });
 otpRequestSchema.index({ ip: 1, createdAt: -1 });
 
 export const Otp = mongoose.model('Otp', otpSchema);

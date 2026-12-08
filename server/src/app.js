@@ -26,6 +26,7 @@ import notificationRoutes from './modules/notifications/routes.js';
 import favoriteRoutes from './modules/favorites/routes.js';
 import invoiceRoutes from './modules/orders/invoice.routes.js';
 import geocodeRoutes from './modules/geocoding/routes.js';
+import publicConfigRoutes from './modules/config/routes.js';
 import { notFound, errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -65,6 +66,7 @@ app.get('/', (req, res) => {
 });
 
 app.use(`${API_PREFIX}/health`, healthRoutes);
+app.use(`${API_PREFIX}/config`, publicConfigRoutes);
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
 app.use(`${API_PREFIX}/uploads`, uploadRoutes);

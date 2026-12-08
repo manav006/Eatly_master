@@ -92,7 +92,7 @@ export async function registerRestaurant(user, payload) {
     name: payload.name,
     slug: uniqueSlug(payload.name),
     description: payload.description || '',
-    phone: payload.phone || user.phone,
+    phone: payload.phone || user.phone || '',
     email: payload.email || user.email || '',
     address: payload.address,
     location: toGeoPoint(payload.location),

@@ -9,7 +9,7 @@ import { apiErrorMessage } from '../../lib/apiError.js';
 export default function ProfilePage() {
   const navigate = useNavigate();
   const { user, setUser, refreshToken, clearSession } = useAuthStore();
-  const [form, setForm] = useState({ name: '', email: '', avatarUrl: '' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', avatarUrl: '' });
   const [status, setStatus] = useState({ type: '', message: '' });
   const [saving, setSaving] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -18,7 +18,12 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (user) {
-      setForm({ name: user.name || '', email: user.email || '', avatarUrl: user.avatarUrl || '' });
+      setForm({
+        name: user.name || '',
+        email: user.email || '',
+        phone: user.phone || '',
+        avatarUrl: user.avatarUrl || '',
+      });
     }
   }, [user]);
 
@@ -27,7 +32,13 @@ export default function ProfilePage() {
     setSaving(true);
     setStatus({ type: '', message: '' });
     try {
-      const updated = await updateMe(form);
+      const payload = {
+        name: form.name,
+        email: form.email,
+        avatarUrl: form.avatarUrl,
+        ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
+      };
+      const updated = await updateMe(payload);
       setUser(updated);
       setStatus({ type: 'success', message: 'Profile saved.' });
     } catch (error) {
@@ -77,7 +88,9 @@ export default function ProfilePage() {
         <h1 className="text-2xl font-bold">Your profile</h1>
         <dl className="mt-4 grid grid-cols-3 gap-2 text-sm">
           <dt className="text-gray-500">Phone</dt>
-          <dd className="col-span-2 font-medium">{user?.phone}</dd>
+          <dd className="col-span-2 font-medium">{user?.phone || 'Not added'}</dd>
+          <dt className="text-gray-500">Email</dt>
+          <dd className="col-span-2 font-medium">{user?.email || 'Not added'}</dd>
           <dt className="text-gray-500">Role</dt>
           <dd className="col-span-2 font-medium">{user?.role}</dd>
         </dl>
@@ -101,6 +114,21 @@ export default function ProfilePage() {
             onChange={(event) => setForm({ ...form, email: event.target.value })}
             className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-eatly focus:outline-none"
           />
+        </label>
+        <label className="block">
+          <span className="text-sm font-medium text-gray-700">Phone number (optional)</span>
+          <input
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel"
+            value={form.phone}
+            onChange={(event) => setForm({ ...form, phone: event.target.value })}
+            placeholder="9000000002"
+            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 focus:border-eatly focus:outline-none"
+          />
+          <span className="mt-0.5 block text-[11px] text-gray-400">
+            Add a phone number to also log in by SMS later.
+          </span>
         </label>
         <label className="block">
           <span className="text-sm font-medium text-gray-700">Avatar URL</span>

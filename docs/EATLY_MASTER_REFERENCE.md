@@ -274,7 +274,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 
 | Collection | Main fields (embedded items shown in braces) |
 |---|---|
-| users | phone (unique), email, name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId], acceptedTermsAt, acceptedTermsVersion, deleteRequestedAt, deleteRequestReason |
+| users | phone (optional, unique sparse), email (optional, lowercase, unique sparse), name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId], acceptedTermsAt, acceptedTermsVersion, deleteRequestedAt, deleteRequestReason. At least one of phone/email is required. |
 | restaurants | owner (ref users), name, slug, description, phone, email, address {line1, city, pincode}, location Point (2dsphere), cuisines[], costForTwo, isVegOnly, logoUrl, coverUrl, status [pending, approved, rejected, suspended], rejectReason, isOpen, avgPrepTimeMin, commissionPct, packagingFee, minOrder, ratingSum, ratingAvg, ratingCount, hours[ {day, open, close, isClosed} ], documents[ {type [fssai, gst, pan, bank_proof, other], number, fileUrl, verified} ], bank {holderName, accountNoEncrypted, ifsc, upiId} |
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
@@ -290,7 +290,8 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | payouts | partyType [restaurant, rider], party (ref), periodStart, periodEnd, gross, commission, taxes, net, status [pending, paid], reference, note, ordersCount, paidAt, createdBy |
 | settings | key (unique), value (mixed). Section 9 lists the numeric settings editable through the admin API. |
 | auditlogs | admin (ref users), action (e.g. settings.update), targetType, targetId (string ID, or platform for settings), details, at, timestamps. Sorted by at then _id descending. |
-| otps | phone, otpHash, attempts, expiresAt (TTL index, auto-deleted) |
+| otps | identifier (`phone:+91...` or `email:user@example.com`), channel [fixed, sms, email], otpHash, attempts, expiresAt (TTL index, auto-deleted) |
+| otprequests | identifier, channel, ip, createdAt (TTL index after 1 hour; used for per-identifier/per-IP limits and the 60-second resend cooldown) |
 | refreshtokens | user (ref), tokenHash, device, expiresAt (TTL index) |
 
 **Design rules:** orders store **snapshots** (item names, prices, address copied at order time) so later menu edits never change old orders. Use soft delete (deletedAt) for menu items and restaurants. Embed small data that is always read together (variants, add-ons, hours, documents, timeline); use references for large or independent data (orders, reviews, payments).
@@ -299,10 +300,11 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 ## Required indexes
 
 - restaurants: location: 2dsphere, and (status, isOpen). riderprofiles: location: 2dsphere, and (isOnline, kycStatus).
-- orders: (createdAt desc, _id desc), (customer, createdAt desc), (restaurant, status, createdAt), (rider, status). users: phone unique. menuitems: (restaurant, category).
+- orders: (createdAt desc, _id desc), (customer, createdAt desc), (restaurant, status, createdAt), (rider, status). users: phone unique sparse, email unique sparse. menuitems: (restaurant, category).
 - reviews: order unique, (restaurant, isHidden, createdAt desc), (customer, createdAt desc), (rider, createdAt desc).
 - notifications: (user, isRead, createdAt desc) and a TTL index on createdAt (30 days).
-- otps and refreshtokens: TTL index on expiresAt.
+- otps: TTL index on expiresAt. otprequests: TTL index on createdAt (1 hour) and (identifier, createdAt), (ip, createdAt).
+- refreshtokens: TTL index on expiresAt.
 
 
 # 7. Order lifecycle
@@ -420,10 +422,11 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| POST | /auth/otp/request | Public | Send OTP to phone (rate limited) |
-| POST | /auth/otp/verify | Public | Verify OTP, return access and refresh tokens |
+| POST | /auth/otp/request | Public | Send OTP for { phone } or { email } (exactly one; rate limited per identifier and IP, 60 s cooldown) |
+| POST | /auth/otp/verify | Public | Verify OTP, return access and refresh tokens (creates the user on first success) |
 | POST | /auth/refresh | Public | Rotate refresh token |
 | POST | /auth/logout | Any | Revoke refresh token |
+| GET | /config | Public | Public client config: OTP channel, email login enabled, demo mode |
 | GET / PATCH | /users/me | Any | Get and update profile, FCM token |
 | POST | /users/me/accept-terms | Any | Record the accepted Terms/Privacy version |
 | POST | /users/me/delete-request | Any | Request account deletion for an admin to review |
@@ -547,6 +550,8 @@ Work in this order. Tick items in docs/PROGRESS.md, not here. Each phase ends wi
 - **Money in integer paise.** Times in UTC. Never use floats for money. GeoJSON order is [longitude, latitude].
 - **Server is the source of truth** for prices, totals, discounts and order status. Never trust client-sent amounts.
 - **Security:** validate every input with Zod, auth and role middleware on every protected route, rate limit OTP and login, hash OTPs, helmet, CORS limited to CLIENT_URL, express-mongo-sanitize, never log secrets, encrypt bank account numbers, KYC documents private.
+- **Identity:** phone and email are both optional login identifiers (at least one required, each unique when present). Never assume a user has a phone number - use `user.phone || user.email` in messages and fallbacks.
+- **OTP delivery:** `OTP_CHANNEL` is `fixed | sms | email`. Fixed OTP is development only and is refused in production. SMS goes through MSG91; email through `src/services/mail.service.js` (Nodemailer) behind `sendOtpEmail(to, otp)` so the provider can be swapped. OTPs are always hashed, 5-minute expiry, 5 attempts, limited per identifier and per IP, with a 60-second resend cooldown.
 - **Payments:** cash on delivery only for now (no gateway, no refunds). If a gateway is added later, verify its signatures and make webhooks idempotent (track processedEventIds).
 - **Tests** are required for: price calculation, coupon rules, order state transitions, payment webhook, auth and role middleware.
 - **Mongoose changes:** update Section 6 first. Never make destructive changes to existing data without a one-off migration script and the owner's OK.

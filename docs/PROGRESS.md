@@ -826,6 +826,76 @@ npm run sync-indexes
 NEXT STEP:
 - Owner deploys following `docs/DEPLOYMENT.md` (Atlas, one API instance, client, MSG91/Cloudinary, sync indexes, create admin), then we fix anything the real deployment reveals. Phase 9 Part B (if any) when the owner asks.
 
+## Session 16 - 2026-12-07 - opencode / SubQ Savant 1.4
+
+Email OTP login (Nodemailer) added as an alternative to SMS/phone OTP. Phone login keeps working. No deployment was done.
+
+Done:
+- **Users** `server/src/modules/users/model.js`: phone and email are each optional but at least one is required, with separate sparse unique indexes; email is lowercase and trimmed. `updateMeSchema` now accepts an optional phone, and the profile service rejects a phone/email already used by another account (409 `PHONE_IN_USE` / `EMAIL_IN_USE`). `server/src/seed/seed.js` gives every demo user a `@demo.eatly.test` email.
+- **Config** `server/src/config/env.js` + `productionEnv.js`: `OTP_CHANNEL` (`fixed | sms | email`), SMTP settings, email/phone/IP hourly limits and the resend cooldown. In production `OTP_CHANNEL=fixed` is refused, `sms` requires the MSG91 keys and `email` requires `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`. The same channel check runs at startup in every environment.
+- **Mail** `server/src/services/mail.service.js`: Nodemailer transport with connection timeouts, a swap-in `setMailTransport`, a plain-text + HTML OTP template ("expires in 5 minutes", spam hint) and a safe 502 `EMAIL_SEND_FAILED` error that never logs the OTP or the full address.
+- **Auth** `server/src/modules/auth/{schema,service,controller}.js`: `/otp/request` and `/otp/verify` accept exactly one of `{ phone }` or `{ email }`. OTPs are stored hashed by identifier (`phone:...` / `email:...`), 5 minutes, max 5 attempts; fixed OTP only when `OTP_CHANNEL=fixed`; rate limits per identifier and per IP plus a 60-second resend cooldown; the request response never says whether an account exists. New users are created on first successful verification.
+- **Public config** `GET /api/v1/config`: reports `otpChannel`, `emailLoginEnabled` and `demoMode`.
+- **Client** `client/src/pages/LoginPage.jsx` shows an email field when the API says the channel is email (phone otherwise), keeps the 6-digit step, adds a resend button with a 60-second countdown, the spam-folder hint and the dev OTP note. `client/src/areas/customer/ProfilePage.jsx` shows email/phone and lets the user add a phone later. `client/src/api/auth.js` gained `fetchPublicConfig`.
+- **Docs** `server/.env.example`, `docs/DEPLOYMENT.md` (new "Email OTP setup" section with Gmail app passwords, free SMTP providers and blocked-port advice), Master Reference Sections 6, 10 and 13, and this log.
+- **Tests** new `server/tests/emailAuth.test.js` (10): hashed/expiring OTP, max attempts, per-email and per-IP limits, resend cooldown, no account-existence leak, normalised/duplicate email, SMTP failure, exactly one identifier, phone login still works, public config. `server/tests/hardening.test.js` now covers the `OTP_CHANNEL` guard (fixed refused, email requires SMTP).
+
+In progress: nothing half-done.
+
+Deviations:
+- **DEMO_MODE and one-click demo logins do not exist in this repository** (searched the whole repo, including docs). There was nothing to keep working; `/config` returns `demoMode: false` so a future demo mode can be added without changing the client.
+- A phone login still works with `OTP_CHANNEL=fixed` or `sms`; with `OTP_CHANNEL=email` the phone path uses SMS (and needs MSG91 in production). Email codes require `OTP_CHANNEL=email`.
+- `OtpRequest` now stores `identifier`/`channel` instead of `phone`. Old OTP rows simply expire through their TTL index; no migration is needed.
+
+Assumptions:
+- "Email OTP" means the server's `OTP_CHANNEL=email`; the login page swaps the field automatically from `GET /config`.
+- In development the generated email OTP is still returned as `devOtp` for convenience (never in production).
+- The OTP rate limits are 5/hour per email or phone and 20/hour per IP by default, configurable with env vars.
+- `MAIL_FROM` is the sender identity; Gmail users must use their Gmail address (or an alias they own).
+- `npm run sync-indexes` now removes legacy empty `email: ''` / `phone: ''` values before building the sparse unique indexes.
+
+Known limits:
+- Some free hosts block SMTP ports; the deployment doc explains how to switch to a provider HTTP API inside `mail.service.js`.
+- Gmail is only for testing (daily limits).
+- No demo-mode buttons exist in the code today.
+
+How to run:
+```
+cd server
+npm install
+npm test
+
+cd client
+npm run build
+```
+To try email login locally, set `OTP_CHANNEL=email` plus `SMTP_*` and `MAIL_FROM` in `server/.env`, then `npm run dev` in both folders.
+
+NEXT STEP:
+- Verify email OTP on a real SMTP account (Gmail app password), then continue Phase 9 deployment with docs/DEPLOYMENT.md.
+
+## Session 17 - 2026-12-08 - opencode / Tinsel Alpha Free
+
+Bug fix only: `server/tests/auth.test.js` had 4 failures (expected dev OTP `123456`, got random OTPs; OTP verify then returned 400, and the refresh/logout tests failed because no tokens were issued). No product code changed and `server/.env` was not changed.
+
+Done:
+- Root cause: the owner's `server/.env` sets `OTP_CHANNEL=email` (Session 16 email-login setup). `server/tests/setupEnv.js` forced `DEV_FIXED_OTP`, JWT secrets, TTL and attempts but never `OTP_CHANNEL`, so when `src/config/env.js` ran `dotenv.config()` during Jest imports it filled in `OTP_CHANNEL=email`. Phone OTP then used the sms path with a random generated OTP instead of the fixed dev OTP.
+- `server/tests/setupEnv.js` - now sets `process.env.OTP_CHANNEL = 'fixed'` before any app code runs (Jest `setupFiles`), so dotenv cannot overwrite it. Tests are now independent of the developer's local `.env`. Suites testing other channels still switch `OTP_CHANNEL` themselves (`emailAuth.test.js` restores the original value after each test).
+- `server/tests/emailAuth.test.js` - fixed a rare flake found while re-running: the SMTP-failure test asserted the whole response body contained no `550`, but `meta.requestId` is a random UUID that occasionally contains `550`. The assertion now checks only the error code/message, which is what must not leak SMTP details.
+- Verified: `npm test -- auth.test.js emailAuth.test.js hardening.test.js` passes (40 tests), then the full suite passes: **173 tests, 15 suites**.
+
+Bugs / TODO:
+- The working tree still contains the large uncommitted Session 16 email-login change set; this session only touched the two test files above plus this log entry. Review and commit them together deliberately.
+
+How to run:
+```
+cd server
+npm test
+```
+No new env vars, no migrations. Keep `OTP_CHANNEL=email` in `server/.env` for email login in development - tests no longer depend on it.
+
+NEXT STEP:
+- Verify email OTP on a real SMTP account (Gmail app password), then continue Phase 9 deployment with docs/DEPLOYMENT.md.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -846,3 +916,5 @@ NEXT STEP:
 | 13 | 6 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 7 Part C done: admin layout with sidebar/mobile menu, Dashboard (KPIs, bar chart, alerts, live), Orders + detail (cancel/reassign with confirms), Restaurants (search/commission/unsuspend), Customers, Coupons, Banners (upload + preview), Payouts & cash (generate, CSV, mark paid, rider deposits), Reports (+CSV), Settings (units + change summary), Audit log. Small server additions (dashboard no-rider count, audit admin names, always-open test fixture hours). Client builds; 123 server tests pass. | Phase 8: Engagement |
 | 14 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 8 done: reviews with atomic rating aggregates, public/portal/admin review APIs + replies + audited hide/unhide, favourites with isFavorite flags, reorder with warnings and cart replacement, 30-day notifications over Socket.IO, structured COD invoices, seed demo reviews/favourites/notifications, Swagger v0.11.0, 16 new tests (139 total); client rating sheet, review lists, hearts, favourites page, reorder dialogs, notification bell + pages, printable invoice, restaurant replies page, rider rating, admin moderation. | Phase 9 when requested |
 | 15 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Phase 9 Part A done (no deployment): production env guard, real MSG91 OTP + per-phone/IP limits, shared dev/seed safety + create-admin script, security fixes and review (trust proxy, body limits, order/geocode limits, docs off in prod, log masking, request ids), graceful shutdown + index sync + sweep lock + health DB check, optional Sentry with PII scrubbing, geocoding provider layer + cached proxy, legal pages + terms acceptance + deletion requests, network/error screens, PWA preview check, DEPLOYMENT.md + SECURITY_REVIEW.md, 22 new tests. | Owner deploys with DEPLOYMENT.md |
+| 16 | 7 Dec 2026 | opencode / SubQ Savant 1.4 | Email OTP login with Nodemailer: phone/email optional sparse-unique identifiers (at least one), OTP_CHANNEL fixed/sms/email with production guard and SMTP validation, mail.service interface with HTML/text template and masked logging, identifier-keyed hashed OTP with per-identifier/IP limits and 60 s cooldown, public /config, email-aware login screen with resend countdown, profile email + add phone, seed demo emails, DEPLOYMENT email section, Master Reference 6/10/13, 10 new tests (173 total). | Verify a real SMTP send, then deploy |
+| 17 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Fixed 4 failing auth tests: test setup now forces OTP_CHANNEL=fixed so the developer's server/.env (OTP_CHANNEL=email) no longer leaks random OTPs into tests; also fixed a rare emailAuth flake where a random requestId UUID contained "550". Full suite green: 173 tests, 15 suites. No product code or .env changed. | Verify a real SMTP send, then deploy |

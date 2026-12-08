@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { connectDatabase } from '../config/db.js';
 import { syncAllIndexes } from '../config/indexes.js';
+// Registers every Mongoose model (app.js imports all routers) for syncIndexes.
+import '../app.js';
 
 async function run() {
   if (!env.mongodbUri) {

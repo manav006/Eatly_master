@@ -42,6 +42,20 @@ export async function checkRequiredIndexes({ failOnMissing = isProduction } = {}
 }
 
 export async function syncAllIndexes() {
+  // Older users stored '' for optional fields. A sparse unique index would
+  // treat every '' as a duplicate, so remove empty values first.
+  const User = mongoose.models.User;
+  if (User) {
+    const email = await User.collection.updateMany({ email: '' }, { $unset: { email: '' } });
+    const phone = await User.collection.updateMany({ phone: '' }, { $unset: { phone: '' } });
+    if (email.modifiedCount || phone.modifiedCount) {
+      logger.info('[indexes] Removed empty email/phone values before syncing indexes', {
+        emails: email.modifiedCount,
+        phones: phone.modifiedCount,
+      });
+    }
+  }
+
   const results = [];
   for (const name of mongoose.modelNames()) {
     const model = mongoose.model(name);
