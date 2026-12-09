@@ -40,6 +40,10 @@ export const env = {
   emailOtpMode: process.env.EMAIL_OTP_MODE || 'off',
   demoOtp: process.env.DEMO_OTP || '123456',
   demoDbName: process.env.DEMO_DB_NAME || '',
+  // Platform owner: the account that verifies this email (or phone) becomes
+  // super admin. Set in the server environment only, never sent to clients.
+  superAdminEmail: process.env.SUPER_ADMIN_EMAIL || '',
+  superAdminPhone: process.env.SUPER_ADMIN_PHONE || '',
   // Public portfolio demo only: enables one-click demo logins (seeded
   // @demo.eatly.test accounts) and allows the fixed phone OTP in production
   // when the database is also DEMO_DB_NAME. Never enable on a deployment
@@ -91,6 +95,23 @@ export function currentEmailOtpMode(source = process.env) {
 // The fixed phone OTP value: DEMO_OTP in demo mode, DEV_FIXED_OTP otherwise.
 export function fixedOtpValue(source = process.env) {
   return isDemoMode(source) ? source.DEMO_OTP || env.demoOtp || '123456' : source.DEV_FIXED_OTP || env.devFixedOtp || '123456';
+}
+
+export function currentSuperAdminEmail(source = process.env) {
+  return String(source.SUPER_ADMIN_EMAIL || env.superAdminEmail || '').trim().toLowerCase();
+}
+
+export function currentSuperAdminPhone(source = process.env) {
+  return String(source.SUPER_ADMIN_PHONE || env.superAdminPhone || '').trim();
+}
+
+// Admin routes/socket accept a session only when it used a real OTP channel.
+// A fixed_otp session is accepted solely in plain local development
+// (non-production and DEMO_MODE off) to keep local work easy.
+export function adminAuthAcceptable(authMethod, source = process.env) {
+  if (authMethod && authMethod !== 'fixed_otp') return true;
+  const nodeEnv = source.NODE_ENV || env.nodeEnv || 'development';
+  return nodeEnv !== 'production' && source.DEMO_MODE !== 'true';
 }
 
 export const isProduction = env.nodeEnv === 'production';

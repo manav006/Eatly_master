@@ -1,29 +1,9 @@
+// Platform role only. Everyone is a customer first; restaurant and rider
+// are capabilities derived from their documents (see lib/areas.js).
 export const ROLES = {
   CUSTOMER: 'customer',
-  RESTAURANT_OWNER: 'restaurant_owner',
-  RESTAURANT_STAFF: 'restaurant_staff',
-  RIDER: 'rider',
   ADMIN: 'admin',
 };
-
-export const AREA_ROLES = {
-  customer: [ROLES.CUSTOMER],
-  // Profile is personal to every signed-in user (owners/riders included);
-  // ordering routes stay customer-only on the server.
-  profile: [ROLES.CUSTOMER, ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF, ROLES.RIDER, ROLES.ADMIN],
-  restaurant: [ROLES.CUSTOMER, ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF],
-  // Customers must reach rider registration; RiderHome shows the wizard
-  // until a profile exists. Rider APIs stay rider-only on the server.
-  rider: [ROLES.CUSTOMER, ROLES.RIDER],
-  admin: [ROLES.ADMIN],
-};
-
-export function areaPathForRole(role) {
-  if (role === ROLES.RESTAURANT_OWNER || role === ROLES.RESTAURANT_STAFF) return '/restaurant';
-  if (role === ROLES.RIDER) return '/rider';
-  if (role === ROLES.ADMIN) return '/admin';
-  return '/';
-}
 
 export const RESTAURANT_STATUS = {
   PENDING: 'pending',

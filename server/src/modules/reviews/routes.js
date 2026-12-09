@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireAuth } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
-import { ROLES } from '../../config/constants.js';
 import {
   orderReviewParamsSchema,
   createReviewSchema,
@@ -15,7 +14,7 @@ const router = Router();
 router.post(
   '/orders/:orderId/review',
   authenticate,
-  requireRole(ROLES.CUSTOMER),
+  requireAuth,
   validate(orderReviewParamsSchema, 'params'),
   validate(createReviewSchema),
   postOrderReview

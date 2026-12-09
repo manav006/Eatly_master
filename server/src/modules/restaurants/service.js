@@ -77,10 +77,8 @@ export async function getOwnRestaurantOrThrow(user) {
 }
 
 export async function registerRestaurant(user, payload) {
-  if (user.role === ROLES.RIDER || user.role === ROLES.ADMIN) {
-    throw new ApiError(403, 'FORBIDDEN', 'This account cannot register a restaurant.');
-  }
-
+  // Any signed-in account may own a restaurant; this never changes the
+  // user's platform role (restaurant ownership is a derived capability).
   const existing = await Restaurant.findOne({ owner: user._id });
   if (existing) {
     throw new ApiError(409, 'RESTAURANT_EXISTS', 'You already have a restaurant registered.');
@@ -103,11 +101,6 @@ export async function registerRestaurant(user, payload) {
     coverUrl: payload.coverUrl || '',
     status: RESTAURANT_STATUS.PENDING,
   });
-
-  if (user.role !== ROLES.RESTAURANT_OWNER) {
-    user.role = ROLES.RESTAURANT_OWNER;
-    await user.save();
-  }
 
   await notifyAdmins({
     type: 'approval_pending',

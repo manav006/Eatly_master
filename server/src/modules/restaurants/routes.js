@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireRestaurantOwner } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
-import { ROLES } from '../../config/constants.js';
 import {
   registerRestaurantSchema,
   updateRestaurantSchema,
@@ -30,7 +29,7 @@ router.post(
 // This lets a customer reach the registration wizard before their role is upgraded.
 router.get('/me', authenticate, getMyRestaurant);
 
-router.use(authenticate, requireRole(ROLES.RESTAURANT_OWNER));
+router.use(authenticate, requireRestaurantOwner);
 
 router.patch('/me', validate(updateRestaurantSchema), updateMyRestaurant);
 router.put('/hours', validate(hoursPayloadSchema), putMyHours);

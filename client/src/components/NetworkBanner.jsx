@@ -24,7 +24,10 @@ export default function NetworkBanner() {
       role="alert"
       className="sticky top-0 z-50 flex items-center justify-between gap-3 bg-amber-500 px-4 py-2 text-sm font-semibold text-white print:hidden"
     >
-      <span>Can’t reach the Eatly server. Check your internet connection.</span>
+      <span>
+        Can’t reach the Eatly server — if it was just started, give it a few seconds to wake up,
+        then retry. Check your internet connection too.
+      </span>
       <button
         onClick={() => window.location.reload()}
         className="shrink-0 rounded bg-white/20 px-3 py-1 text-xs font-bold"

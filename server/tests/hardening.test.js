@@ -25,6 +25,7 @@ const validProductionEnv = {
   JWT_SECRET: 'a'.repeat(40),
   JWT_REFRESH_SECRET: 'b'.repeat(40),
   CLIENT_URL: 'https://eatly.in',
+  SUPER_ADMIN_EMAIL: 'owner@eatly.in',
   PHONE_OTP_MODE: 'sms',
   EMAIL_OTP_MODE: 'off',
   MSG91_AUTH_KEY: 'msg91-key',

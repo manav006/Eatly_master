@@ -965,6 +965,76 @@ NEXT STEP:
 
 Ops note (same day, after Session 19): the long-running dev server's Atlas connection went stale — an OTP request took >15 s (OTP record written 23 s after its rate-limit record) while a fresh connection pinged in ~150 ms. Restarted the server (old nodemon tree stopped, fresh `node src/server.js` detached, logs in `%TEMP%\eatly-server.log`); phone OTP then answered in ~1 s and the email OTP (real Gmail SMTP) in ~5 s. If requests suddenly hang again, restart the dev server first. Local `.env` was also migrated (`OTP_CHANNEL=email` → `PHONE_OTP_MODE=fixed` + `EMAIL_OTP_MODE=smtp`).
 
+## Session 20 - 2026-12-08 - opencode / Tinsel Alpha Free
+
+Complete UI/UX redesign (Steps 0–5). One new dependency only: `lucide-react` (icons). No API/model changes except the account-capability guard/`areas` needed for switching. Client builds after every step; full server suite green at the end.
+
+Done:
+- **STEP 0 Design system**: Tailwind tokens (warm red-orange `brand` scale + `eatly` alias recoloured, ink greys, Inter, 16px cards, soft shadows) in `tailwind.config.js` + `index.css`; reusable `client/src/components/ui/` (Button, Input/Select, Card, Badge, Modal, Drawer, Tabs, Skeleton, EmptyState, Toast provider, Avatar, RatingBadge, VegIcon, PageHeader, Spinner, FoodImage with gradient placeholder + lazy loading). Toast provider wired in `App.jsx`.
+- **STEP 1 Customer site**: new `CustomerShell` (sticky navbar with location selector, desktop search, cart badge, bell, profile dropdown; mobile search row + bottom tab bar with lucide icons; full footer with Company/Legal/For restaurants `/partner`/Deliver with us `/ride` columns — the ONLY partner links on the customer site, plus profile dropdown “Work with Eatly”). Home rebuilt: hero (location+search), banner carousel (auto-advance, dots, restaurant/coupon links), round cuisine tiles, “Order it again” row for logged-in users, Top/Fastest card rows, All-restaurants responsive grid (1/2/3/4 cols) with sticky filter bar (veg, rating 4.0+, fast, sort). Restaurant cards restyled (FoodImage placeholder, RatingBadge, meta icons, offer strip only if API sends one — it currently does not). Restaurant page: cover, share button, rating/address/open status, desktop sticky category sidebar + mobile sticky chips, menu cards with VegIcon/FoodImage and ADD→quantity stepper for simple items, sticky View-cart bar. Cart/checkout: desktop two-column (items/address left, bill card right, sticky), mobile sticky action bars, Cart→Address→Confirm stepper. Login: demo buttons collapsed under “Try a demo account” (demo mode only); slim dismissible demo strip in demo mode only. PartnerLinks removed from home/profile.
+- **STEP 2 Partner**: `/partner` marketing landing (own header/footer, benefits, 4 steps, documents checklist, FAQ accordion) and `/partner/register` (wizard via the restaurant dispatcher, login-return preserved). `PartnerShell` for `/restaurant/*`: sidebar (Dashboard, Live orders, Menu/Timings anchors, Reviews, Notifications), top bar with restaurant name, status badge, Open/Closed switch (approved only), bell, profile menu; mobile chip nav. Approval screen gained a Submitted→Under review→Approved tracker (rejection reason + resubmit already existed). No restaurant-earnings API/UI exists, so no Earnings nav item was invented.
+- **STEP 3 Rider + switching**: `/ride` marketing landing (hero, benefits, requirements, how-it-works, earnings explainer, FAQ) and `/ride/register`; `RiderShell` for `/rider/*` (top bar, mobile bottom tabs Home/Deliveries/Earnings/Profile). Account capabilities: server `requireCustomerArea` guard (customer role, or rider profile, or owned restaurant; admin excluded) now protects cart/orders/coupons/favourites/reviews, and `/users/me` returns `areas` derived from role+profiles (admin separate). Client guards widened to match; shared `ProfileMenu` “Switch to” menu (accessible areas only + Work with Eatly for missing areas) used in every shell. Existing cart 403 test semantics preserved (owner without a restaurant still 403); new tests prove rider/owner-with-profile can use the customer area and report `areas`.
+- **STEP 4 Admin**: existing admin design system kept and recoloured by the new tokens (sidebar/topbar/KPIs/tables already in place from Phase 7C); no feature changes.
+- **STEP 5 Polish/verification**: friendly 404 (EmptyState), “server waking up” network banner copy, README screenshot placeholders, unused PartnerLinks removed. Verified with headless Edge via CDP at 390px and 1280px (home with/without location, partner, ride, login, restaurant page + overflow/console checks on demo/cart/orders/register/admin/404 routes): no page-level horizontal overflow and no console errors (offenders reported only inside intentional horizontal scroll rows). Screenshots kept in TEMP, not committed. **Full suite: 193 tests passing (17 suites); client builds.** The dev API was restarted detached on the new code (PID in `%TEMP%\eatly-server.log` flow); preview/Edge processes were stopped after checks.
+
+How to run:
+```
+cd server && npm run dev        # API http://localhost:5000 (restart any old instance first)
+cd client && npm run dev        # http://localhost:5173  (/, /partner, /ride, /demo)
+cd server && npm test           # 193 tests
+cd client && npm run build
+```
+New dependency: `lucide-react` only. No migrations.
+
+NEXT STEP:
+- Owner browser walkthrough at phone + desktop widths (home, restaurant flow to COD order, /partner/register pending → admin approve, /ride/register, rider dashboard, account switching). Then Phase 9 deployment (DEMO_MODE off unless demo DB).
+
+## Session 21 - 2026-12-09 - opencode / SubQ Savant 1.4
+
+Customer-first auth redesign (server + client). No deployment. The working tree contained the redesign already implemented but unlogged; this session verified it, fixed one client crash found by the browser check, and recorded it.
+
+Done:
+- **Server model** - `users/model.js` stores only `role: customer | admin` plus `isSuperAdmin`; restaurant and rider are capabilities derived from `restaurants.owner` and `riderprofiles.user`. `npm run migrate-roles` (`seed/migrateRoles.js`) converts legacy `restaurant_owner`/`restaurant_staff`/`rider` roles to `customer` without touching their restaurant/rider documents.
+- **Auth** - login/signup take only `{ phone }` or `{ email }` + OTP. Access tokens carry only `sub` + `authMethod` (`utils/token.js`); the refresh token keeps the auth method across rotation. `authenticate` loads the user fresh on every request (blocked users rejected immediately). Zod objects are intentionally non-strict so client-sent `role`, `isAdmin` or capability fields are ignored.
+- **Capability guards** - `middleware/auth.js` now has `requireAuth`, `requireRestaurantOwner` (restaurant resolved from the DB), `requireRider` and `requireAdmin`/`requireSuperAdmin` (admin needs `email_otp`/`sms_otp`, or `fixed_otp` only when `NODE_ENV=development` and demo mode is off). Every route was updated.
+- **Admin bootstrap and team** - the verified `SUPER_ADMIN_EMAIL` (or optional `SUPER_ADMIN_PHONE`) becomes admin/super admin on OTP success; `AdminInvite` (7-day TTL, single use) is consumed by a real email login; `GET/POST /admin/admins`, `DELETE /admin/admins/:userId`, `DELETE /admin/admin-invites/:id` are audited and super-admin only. `npm run create-admin -- you@example.com` bootstraps an admin.
+- **Demo and sockets** - demo login accepts only `customer | restaurant-owner | rider` personas and can never create an admin session. Sockets join `user:{id}` always, the restaurant room only when owned, the admin room only for an admin with an acceptable auth method.
+- **Docs** - Master Reference Sections 6, 10, 13 and the decisions log, `server/.env.example`, `docs/DEPLOYMENT.md` and `README.md` describe the new model and `SUPER_ADMIN_EMAIL`/`SUPER_ADMIN_PHONE`.
+- **Client** - no role choice or admin option on login/signup/demo. `lib/areas.js` derives capabilities/areas from `/users/me`; a `Where to?` chooser (`/where`), the top-bar `AreaPill`, and the `ProfileMenu` "Switch to" list replace login-time roles. Guards validate the URL area against capabilities (non-admin on `/admin` is redirected with a toast). The admin Team page (`/admin/team`) lets the super admin invite, remove and cancel, read-only for other admins.
+- **Fix found by the browser check** - `AdminTeam.jsx` crashed on first render because the confirm-dialog message ternary read `confirm.target` while `confirm` was null. The message is now guarded.
+
+Files (main):
+- Server: `modules/users/model.js`, `modules/auth/{schema,service,model,controller,routes}.js`, `middleware/auth.js`, `utils/token.js`, `modules/admin/{team,team.model,routes}.js`, `realtime/socket.js`, `seed/{migrateRoles,createAdmin,seed}.js`, `config/{constants,env,productionEnv}.js`, `tests/authz.test.js` (new) and the updated suites.
+- Client: `lib/areas.js`, `store/authStore.js`, `pages/{LoginPage,WhereToPage,DemoPage}.jsx`, `components/{ProtectedRoute,ProfileMenu,AreaPill}.jsx`, `areas/admin/AdminTeam.jsx`, `routes.jsx`, `api/admin.js`.
+
+Verification:
+- `npm test` (server): **215 tests passing, 18 suites**.
+- `npm run build` (client): succeeds.
+- Headless Microsoft Edge (CDP) at **390 px and 1280 px**: login has no role/admin option and shows the Phone/Email tabs; a plain customer's home has partner links only in the footer; an owner gets the `Where to?` chooser with restaurant name/status and no admin card; switching via the profile menu updates the pill to `Restaurant: Verify Bistro`; a non-admin is redirected from `/admin` with a friendly message; the rider area shows `Rider mode`; the super admin can open `/admin/team` and sees the team UI and the Super admin badge. **24/24 checks passed.**
+
+How to run:
+```
+cd server
+npm run migrate-roles     # once, if the database still has old stored roles
+npm run seed
+npm run dev
+
+cd client
+npm run dev
+
+# checks
+cd server && npm test
+cd client && npm run build
+```
+New env vars: `SUPER_ADMIN_EMAIL` (required in production), `SUPER_ADMIN_PHONE` (optional).
+
+Bugs / TODO:
+- None open. `server/verify-launcher.mjs` is a throwaway headless-verification helper left untracked in the tree (not committed); it can be deleted.
+- The owner should still do a manual walkthrough with a real emailed OTP before deploying.
+
+NEXT STEP:
+- Owner: set `SUPER_ADMIN_EMAIL` in `server/.env`, run `npm run migrate-roles`, do the manual walkthrough (real emailed OTP for admin, invite a teammate, remove them), then continue Phase 9 deployment per `docs/DEPLOYMENT.md`.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -989,3 +1059,5 @@ Ops note (same day, after Session 19): the long-running dev server's Atlas conne
 | 17 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Fixed 4 failing auth tests: test setup now forces OTP_CHANNEL=fixed so the developer's server/.env (OTP_CHANNEL=email) no longer leaks random OTPs into tests; also fixed a rare emailAuth flake where a random requestId UUID contained "550". Full suite green: 173 tests, 15 suites. No product code or .env changed. | Verify a real SMTP send, then deploy |
 | 18 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Email OTP re-audited against real code (already correct from Session 16) and DEMO_MODE implemented: POST /auth/demo-login for seeded @demo.eatly.test roles, real demoMode in /config, production guard allows fixed OTP only in demo mode, one-click demo buttons on login, Swagger/.env.example/DEPLOYMENT 9c/Reference 4+10+13 updated, email fallbacks in admin displays. 7 new demo tests; full suite 180 passing, client builds. No new dependency, no deployment. | Verify a real SMTP send, then deploy (DEMO_MODE off) |
 | 19 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Dual login: OTP_CHANNEL replaced by PHONE_OTP_MODE + EMAIL_OTP_MODE (tabs per enabled mode, safe /config, DEMO_OTP/DEMO_DB_NAME prod guard, clear error on leftover OTP_CHANNEL); OTP-verified add phone/email endpoints + profile cards (removed identifiers from plain PATCH); partner entry points on landing/header/profile with /restaurant/register + /rider/register (rider guard fixed), pending-approval guidance, role redirects kept; /demo page + README + seed demo-account tables. 10 new tests; full suite 190 passing, client builds. No new dependency. | Update local .env (remove OTP_CHANNEL), verify real SMTP, then deploy |
+| 20 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Full UI/UX redesign (Steps 0-5): design tokens + components/ui (lucide-react only new dep); customer shell/home/restaurant/cart/checkout rebuilt with partner links only in footer/profile menu; /partner + PartnerShell dashboard and /ride + RiderShell standalone areas; account areas from /users/me + requireCustomerArea guard so riders/owners can also order; admin recoloured by tokens; headless-Edge CDP checks at 390/1280 (no overflow/console errors). 193 tests passing, client builds. | Owner browser walkthrough, then Phase 9 deployment |
+| 21 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Customer-first auth redesign (server + client): only customer/admin roles stored, restaurant/rider as derived capabilities, tokens carry userId + authMethod, capability guards replace requireRole, SUPER_ADMIN_EMAIL bootstrap + audited admin invites/Team page, demo login has no admin persona, sockets join capability-based rooms, no role choice anywhere in the client, `Where to?` chooser + area pill + profile "Switch to". `npm run migrate-roles`; 215 tests passing (18 suites), client builds, 24/24 headless-Edge checks at 390/1280 (fixed an AdminTeam crash). | Owner: set SUPER_ADMIN_EMAIL, run migrate-roles, manual walkthrough, then deploy |

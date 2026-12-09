@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getMyRestaurant } from '../../api/restaurant.js';
+import { getMe } from '../../api/users.js';
+import { useAuthStore } from '../../store/authStore.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import { RESTAURANT_STATUS } from '../../lib/constants.js';
 import RegistrationWizard from './RegistrationWizard.jsx';
@@ -15,11 +17,15 @@ export default function RestaurantHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const setUser = useAuthStore((state) => state.setUser);
+
   const load = useCallback(async () => {
     setError('');
     try {
       const data = await getMyRestaurant();
       setRestaurant(data);
+      // Refresh capabilities so the new restaurant area appears immediately.
+      getMe().then(setUser).catch(() => {});
     } catch (err) {
       if (err?.response?.status === 404) {
         setRestaurant(null);

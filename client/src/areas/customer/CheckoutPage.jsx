@@ -8,6 +8,10 @@ import { apiErrorMessage } from '../../lib/apiError.js';
 import { formatPaise } from '../../lib/format.js';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { ErrorState } from '../../components/States.jsx';
+import Card from '../../components/ui/Card.jsx';
+import PageHeader from '../../components/ui/PageHeader.jsx';
+import Button from '../../components/ui/Button.jsx';
+import CheckoutStepper from '../../components/CheckoutStepper.jsx';
 
 function BillRow({ label, value, highlight }) {
   return (
@@ -118,15 +122,35 @@ export default function CheckoutPage() {
     });
   }
 
+  const placeDisabled =
+    placeMutation.isPending ||
+    !addressId ||
+    quoteQuery.isLoading ||
+    Boolean(quoteQuery.error) ||
+    Boolean(quote && !quote.isMinOrderMet) ||
+    Boolean(quote && !quote.restaurant?.isOpen);
+  const placeLabel = placeMutation.isPending
+    ? 'Placing order…'
+    : quote && !quote.isMinOrderMet
+      ? 'Minimum order not met'
+      : quote && !quote.restaurant?.isOpen
+        ? 'Restaurant is closed'
+        : 'Place order';
+
   return (
-    <div className="px-4 py-4 pb-32">
-      <h1 className="text-lg font-bold">Checkout</h1>
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 pb-32 lg:pb-10">
+      <PageHeader title="Checkout" subtitle="Cash on delivery — pay when your food arrives." />
+      <div className="mt-4">
+        <CheckoutStepper active={1} />
+      </div>
 
       {error ? (
         <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
       ) : null}
 
-      <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
+      <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-4">
+      <section className="rounded-card border border-ink-100 bg-white p-4 shadow-card">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold">Deliver to</h2>
           <Link to="/addresses" className="text-xs font-bold text-eatly">
@@ -235,7 +259,10 @@ export default function CheckoutPage() {
         />
       </section>
 
-      <section className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
+        </div>
+
+        <aside className="lg:sticky lg:top-24">
+      <section className="rounded-card border border-ink-100 bg-white p-4 shadow-card">
         <h2 className="text-sm font-bold">Bill details</h2>
         {quoteQuery.isLoading ? (
           <p className="mt-2 text-sm text-gray-400">Calculating...</p>
@@ -279,28 +306,26 @@ export default function CheckoutPage() {
         ) : null}
       </section>
 
-      <div className="fixed inset-x-0 bottom-14 z-40 px-4">
+          <Button
+            size="lg"
+            className="mt-4 hidden w-full lg:inline-flex"
+            loading={placeMutation.isPending}
+            disabled={placeDisabled}
+            onClick={handlePlaceOrder}
+          >
+            {placeLabel}
+            {quote ? ` · ${formatPaise(quote.pricing.total)}` : ''}
+          </Button>
+        </aside>
+      </div>
+
+      <div className="fixed inset-x-0 bottom-20 z-40 px-4 lg:hidden">
         <button
           onClick={handlePlaceOrder}
-          disabled={
-            placeMutation.isPending ||
-            !addressId ||
-            quoteQuery.isLoading ||
-            Boolean(quoteQuery.error) ||
-            Boolean(quote && !quote.isMinOrderMet) ||
-            Boolean(quote && !quote.restaurant?.isOpen)
-          }
-          className="mx-auto flex w-full max-w-lg items-center justify-between rounded-xl bg-eatly px-4 py-3 text-sm font-bold text-white shadow-lg disabled:opacity-60"
+          disabled={placeDisabled}
+          className="mx-auto flex min-h-12 w-full max-w-lg items-center justify-between rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white shadow-pop disabled:opacity-60"
         >
-          <span>
-            {placeMutation.isPending
-              ? 'Placing order…'
-              : quote && !quote.isMinOrderMet
-                ? 'Minimum order not met'
-                : quote && !quote.restaurant?.isOpen
-                  ? 'Restaurant is closed'
-                  : 'Place order'}
-          </span>
+          <span>{placeLabel}</span>
           <span>{quote ? formatPaise(quote.pricing.total) : ''}</span>
         </button>
       </div>

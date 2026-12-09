@@ -12,7 +12,7 @@ export const registerRestaurantController = asyncHandler(async (req, res) => {
   const restaurant = await registerRestaurant(req.user, req.body);
   res.status(201).json({
     success: true,
-    data: { restaurant: serializeRestaurant(restaurant), role: req.user.role },
+    data: { restaurant: serializeRestaurant(restaurant) },
     error: null,
     meta: null,
   });

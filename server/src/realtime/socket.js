@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
-import { env } from '../config/env.js';
-import { ROLES, DELIVERY_STATUS } from '../config/constants.js';
+import { env, adminAuthAcceptable } from '../config/env.js';
+import { DELIVERY_STATUS } from '../config/constants.js';
 import { verifyAccessToken } from '../utils/token.js';
 import { User } from '../modules/users/model.js';
 import { Restaurant } from '../modules/restaurants/model.js';
@@ -37,6 +37,7 @@ export function initSocket(httpServer) {
       const user = await User.findById(payload.sub);
       if (!user || !user.isActive) return next(new Error('INVALID_TOKEN'));
       socket.data.user = user;
+      socket.data.authMethod = payload.authMethod || 'fixed_otp';
       return next();
     } catch {
       return next(new Error('INVALID_TOKEN'));
@@ -51,16 +52,17 @@ export function initSocket(httpServer) {
     User.exists({ _id: user._id, isActive: true })
       .then(active => { if (!active) socket.disconnect(true); })
       .catch(() => socket.disconnect(true));
-    if (user.role === ROLES.ADMIN) socket.join('admin');
-
-    if (user.role === ROLES.RESTAURANT_OWNER || user.role === ROLES.RESTAURANT_STAFF) {
-      Restaurant.findOne({ owner: user._id })
-        .select('_id')
-        .then((restaurant) => {
-          if (restaurant) socket.join(`restaurant:${restaurant._id}`);
-        })
-        .catch(() => {});
+    if (user.role === 'admin' && adminAuthAcceptable(socket.data.authMethod)) {
+      socket.join('admin');
     }
+
+    // Restaurant room only when the user actually owns a restaurant.
+    Restaurant.findOne({ owner: user._id })
+      .select('_id')
+      .then((restaurant) => {
+        if (restaurant) socket.join(`restaurant:${restaurant._id}`);
+      })
+      .catch(() => {});
 
     // A customer may watch only their own order.
     socket.on('order:join', async (orderId, ack) => {
@@ -79,8 +81,11 @@ export function initSocket(httpServer) {
 
     // Riders stream their GPS position while on a delivery. The ping is
     // throttled and forwarded only to the customer who owns the order.
-    if (user.role === ROLES.RIDER) {
-      socket.on('rider:location', async (payload) => {
+    // Registered only when a rider profile exists for this account.
+    RiderProfile.exists({ user: user._id })
+      .then((hasProfile) => {
+        if (!hasProfile) return;
+        socket.on('rider:location', async (payload) => {
         const now = Date.now();
         if (socket.data.lastLocationAt && now - socket.data.lastLocationAt < LOCATION_THROTTLE_MS) {
           return;
@@ -120,8 +125,9 @@ export function initSocket(httpServer) {
         } catch {
           // A bad ping must never crash the socket.
         }
-      });
-    }
+        });
+      })
+      .catch(() => {});
   });
 
   return io;

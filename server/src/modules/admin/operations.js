@@ -29,7 +29,7 @@ export async function setUserActive(id, active) {
   if (!active && user.role === 'admin') throw new ApiError(403, 'ADMIN_PROTECTED', 'Admin accounts cannot be blocked.');
   user.isActive = active;
   await user.save();
-  if (!active && user.role === 'rider') await RiderProfile.updateOne({ user: id }, { isOnline: false });
+  if (!active) await RiderProfile.updateOne({ user: id }, { isOnline: false });
   return { data: user, afterCommit: () => {
     if (!active) getIO()?.in('user:' + id).disconnectSockets(true);
   } };

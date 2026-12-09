@@ -30,7 +30,6 @@ async function makeRider({ kycStatus = 'approved', isOnline = true, coordinates 
   const user = await User.create({
     phone: phone || `+919977${String(Math.floor(Math.random() * 1000000)).padStart(6, '0')}`,
     name: 'Test Rider',
-    role: 'rider',
   });
   const profile = await RiderProfile.create({
     user: user._id,
@@ -88,7 +87,7 @@ function waitFor(socket, event, timeout = 6000) {  return new Promise((resolve, 
 }
 
 describe('rider registration and approval', () => {
-  test('register creates a pending profile and upgrades the role', async () => {
+  test('register creates a pending profile without changing the role', async () => {
     const user = await User.create({ phone: '+919900000001', name: 'New Rider', role: 'customer' });
     const token = tokenFor(user);
 
@@ -99,10 +98,10 @@ describe('rider registration and approval', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.data.profile.kycStatus).toBe('pending');
-    expect(res.body.data.role).toBe('rider');
+    expect(res.body.data.role).toBeUndefined();
 
     const saved = await User.findById(user._id);
-    expect(saved.role).toBe('rider');
+    expect(saved.role).toBe('customer');
     const profile = await RiderProfile.findOne({ user: user._id });
     expect(profile).toBeTruthy();
 

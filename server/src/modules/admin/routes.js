@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireAdmin, requireSuperAdmin } from '../../middleware/auth.js';
+import { emailSchema } from '../auth/schema.js';
+import { listTeam, inviteAdmin, removeAdmin, cancelInvite } from './team.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { listRestaurantsQuerySchema, approveRestaurantSchema, rejectRestaurantSchema,
@@ -25,8 +27,8 @@ import { audited } from './transaction.js';
 import { toCsv } from '../../utils/csv.js';
 
 const router = Router();
-router.use(authenticate, requireRole('admin'));
-for (const name of ['id', 'restaurantId', 'riderId', 'couponId', 'bannerId', 'payoutId']) {
+router.use(authenticate, requireAdmin);
+for (const name of ['id', 'restaurantId', 'riderId', 'couponId', 'bannerId', 'payoutId', 'userId', 'inviteId']) {
   router.param(name, validate(z.object({ [name]: id }), 'params'));
 }
 
@@ -127,6 +129,15 @@ router.get('/payouts', validate(payoutsQuery, 'query'), file(listPayouts));
 router.get('/payouts/:payoutId', one(getPayout));
 router.patch('/payouts/:payoutId/mark-paid', validate(markPaidBody), write('payout', 'mark-paid',
   req => markPayoutPaid(req.params.payoutId, req.body)));
+
+// Admin team - listing for all admins; changes are super-admin only.
+router.get('/admins', asyncHandler(async (req, res) => response(res, await listTeam())));
+router.post('/admins', requireSuperAdmin, validate(z.object({ email: emailSchema })), write('admin', 'invite',
+  req => inviteAdmin(req.user, req.body.email)));
+router.delete('/admins/:userId', requireSuperAdmin, write('admin', 'remove',
+  req => removeAdmin(req.user, req.params.userId)));
+router.delete('/admin-invites/:inviteId', requireSuperAdmin, write('admin', 'cancel-invite',
+  req => cancelInvite(req.user, req.params.inviteId)));
 
 // Reports - add ?format=csv to download.
 router.get('/reports/sales', validate(salesReportQuery, 'query'), file(salesReport));

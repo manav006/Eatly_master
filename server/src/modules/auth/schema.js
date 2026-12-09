@@ -25,24 +25,23 @@ const exactlyOne = (schema) =>
     message: 'Send exactly one of phone or email',
   });
 
-export const requestOtpSchema = exactlyOne(z.object(identifier).strict());
+// NOTE: no .strict() here on purpose. Any extra client-sent fields (role,
+// isAdmin, capabilities, ...) are ignored - mass assignment must never work.
+export const requestOtpSchema = exactlyOne(z.object(identifier));
 
 export const verifyOtpSchema = exactlyOne(
-  z
-    .object({
-      ...identifier,
-      otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits'),
-      name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60).optional(),
-    })
-    .strict()
+  z.object({
+    ...identifier,
+    otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits'),
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60).optional(),
+  })
 );
 
-// One-click demo login (DEMO_MODE only): pick a seeded demo account by role.
-export const demoLoginSchema = z
-  .object({
-    role: z.enum(['customer', 'restaurant_owner', 'rider', 'admin']),
-  })
-  .strict();
+// One-click demo login (DEMO_MODE only): pick a seeded plain-customer demo
+// account by persona. There is deliberately no admin persona.
+export const demoLoginSchema = z.object({
+  persona: z.enum(['customer', 'restaurant-owner', 'rider']),
+});
 
 export const refreshSchema = z.object({
   refreshToken: z.string().trim().min(20, 'refreshToken is required'),

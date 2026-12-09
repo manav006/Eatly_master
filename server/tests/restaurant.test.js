@@ -16,7 +16,11 @@ let counter = 0;
 async function makeUser(role) {
   counter += 1;
   const phone = `+91990000${String(counter).padStart(4, '0')}`;
-  const user = await User.create({ phone, name: `${role} user`, role });
+  const user = await User.create({
+    phone,
+    name: `${role} user`,
+    role: role === 'admin' ? 'admin' : 'customer',
+  });
   const token = signAccessToken(user);
   return { user, token, auth: `Bearer ${token}` };
 }
@@ -47,7 +51,7 @@ async function registerOwner(overrides = {}) {
 }
 
 describe('Phase 2 - restaurant registration', () => {
-  test('creates a pending restaurant and upgrades the user role', async () => {
+  test('creates a pending restaurant without changing the user role', async () => {
     const owner = await makeUser('customer');
     const res = await request(app)
       .post(`${API}/restaurant-portal/register`)
@@ -57,11 +61,11 @@ describe('Phase 2 - restaurant registration', () => {
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data.restaurant.status).toBe('pending');
-    expect(res.body.data.role).toBe('restaurant_owner');
+    expect(res.body.data.role).toBeUndefined();
     expect(res.body.data.restaurant.location.coordinates).toEqual([73.1812, 22.3072]);
 
     const updated = await User.findById(owner.user._id);
-    expect(updated.role).toBe('restaurant_owner');
+    expect(updated.role).toBe('customer');
   });
 
   test('rejects a second restaurant for the same owner', async () => {

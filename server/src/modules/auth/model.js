@@ -19,6 +19,9 @@ const refreshTokenSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     tokenHash: { type: String, required: true, unique: true },
+    // How this session was authenticated; preserved across refresh rotation
+    // so admin rules keep applying to the refreshed access token.
+    authMethod: { type: String, enum: ['fixed_otp', 'sms_otp', 'email_otp'], default: 'fixed_otp' },
     device: { type: String, default: 'web' },
     expiresAt: { type: Date, required: true },
   },

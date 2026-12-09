@@ -92,7 +92,9 @@ API documentation (Swagger UI): http://localhost:5000/api-docs
 |---|---|---|
 | server | `npm run dev` | Start API with auto-restart (nodemon) |
 | server | `npm start` | Start API once |
-| server | `npm run seed` | Create demo users (admin, customers, riders) |
+| server | `npm run seed` | Create demo users (all plain customers; restaurant/rider capabilities come from seeded documents) |
+| server | `npm run migrate-roles` | Convert legacy restaurant_owner/rider stored roles to customer (one-off, safe to re-run) |
+| server | `npm run create-admin -- you@example.com` | Bootstrap/promote an admin account by email (see "How to become admin" below) |
 | server | `npm test` | Run the Jest + Supertest tests (no database install needed) |
 | client | `npm run dev` | Start the Vite dev server |
 | client | `npm run build` | Production build into `client/dist` |
@@ -105,7 +107,6 @@ script and shown in the app at `/demo` (development or `DEMO_MODE` only). In dev
 
 | Role | Name | Phone | Email | OTP | Note |
 |---|---|---|---|---|---|
-| Admin | Eatly Admin | +919000000001 | admin@demo.eatly.test | 123456 | Approves restaurants and riders |
 | Customer | Asha Customer | +919000000002 | customer@demo.eatly.test | 123456 | Browse and order |
 | Customer | Ravi Customer | +919000000003 | customer2@demo.eatly.test | 123456 | Second demo customer |
 | Restaurant owner | Maharaja Owner | +919000000006 | owner@demo.eatly.test | 123456 | Maharaja Thali |
@@ -116,7 +117,21 @@ script and shown in the app at `/demo` (development or `DEMO_MODE` only). In dev
 
 With `DEMO_MODE=true` the login page also has one-click demo buttons. New restaurants/riders signed
 up from the home page (**Register your restaurant** / **Become a delivery partner**) stay *pending*
-until the demo admin approves them in `/admin`.
+until an admin approves them in `/admin`. There is no demo admin login: the owner signs in with
+the real emailed code for the `SUPER_ADMIN_EMAIL` account (see `docs/DEPLOYMENT.md` section 5),
+and every other account starts as a plain customer — restaurant/rider access comes from their
+restaurant/rider documents, shown in the “Where to?” chooser after login.
+
+## Screenshots
+
+<!-- Placeholder: add screenshots of the customer home, /partner, /ride and /admin here.
+     Capture with the app running (npm run dev in server/ and client/), e.g. headless Edge
+     at 390px and 1280px widths. Do not commit private data in screenshots. -->
+
+- Customer home (hero, cuisines, restaurant grid): _coming soon_
+- Restaurant partner landing (`/partner`) and dashboard (`/restaurant`): _coming soon_
+- Rider landing (`/ride`) and rider app (`/rider`): _coming soon_
+- Admin dashboard (`/admin`): _coming soon_
 
 ## Test Phase 1 (auth) by hand
 
@@ -130,7 +145,15 @@ until the demo admin approves them in `/admin`.
 4. Click **Log in**. Enter a phone number such as `9000000002`. In development no SMS is sent - the OTP is always **123456** and is shown on screen.
 5. Enter `123456`. A brand-new number asks for your name; a seeded number goes straight in.
 6. You land on the customer home. Open **your name > Profile** to edit your details, and **Saved addresses** to add, edit, set a default, or delete an address.
-7. Try opening http://localhost:5173/admin as a customer - you should see the "Area not available for your role" message, not the admin panel.
+7. Try opening http://localhost:5173/admin as a customer - you are redirected to the customer home with a message, not the admin panel. The login page has no role choice: everyone signs in as a customer, and any restaurant/rider/admin areas appear in the "Where to?" chooser and the profile menu's "Switch to" list.
+
+## How to become admin
+
+There is no admin signup, no "Login as admin" button and no demo admin. Admin access is granted only on the server:
+
+1. **Super admin (the owner):** set `SUPER_ADMIN_EMAIL` in `server/.env` (required in production; `SUPER_ADMIN_PHONE` is optional). Sign in with that email using the real emailed code - the account automatically becomes admin with `isSuperAdmin: true`. Or bootstrap from a terminal: `cd server && npm run create-admin -- you@example.com`.
+2. **Other admins:** the super admin opens **Admin → Team** and invites them by email. They become admins only after signing in with that exact email using the real emailed code (invite lasts 7 days, single use). The super admin can remove admins and cancel invites there; nobody can remove the super admin, and admins cannot remove themselves.
+3. Admin pages also require a real verified/emailed (or SMS) login - fixed/demo-code sessions are rejected outside plain local development.
 
 Login modes are independent: `PHONE_OTP_MODE` (`fixed`|`sms`|`off`) and `EMAIL_OTP_MODE`
 (`smtp`|`off`) in `server/.env` — the login screen shows a tab per enabled mode. With

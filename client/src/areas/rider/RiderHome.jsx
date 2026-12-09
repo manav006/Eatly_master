@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getRiderMe } from '../../api/rider.js';
+import { getMe } from '../../api/users.js';
+import { useAuthStore } from '../../store/authStore.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import RiderRegistration from './RiderRegistration.jsx';
 import RiderApprovalStatus from './RiderApprovalStatus.jsx';
@@ -15,11 +17,15 @@ export default function RiderHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const setUser = useAuthStore((state) => state.setUser);
+
   const load = useCallback(async () => {
     setError('');
     try {
       const data = await getRiderMe();
       setProfile(data);
+      // Refresh capabilities so the rider area appears without re-login.
+      getMe().then(setUser).catch(() => {});
     } catch (err) {
       if (err?.response?.status === 404) {
         setProfile(null);

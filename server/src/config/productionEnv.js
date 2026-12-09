@@ -96,6 +96,12 @@ const productionSchema = z
       .refine(notLocalhost, 'CLIENT_URL must not point at localhost in production'),
     PHONE_OTP_MODE: z.enum(PHONE_OTP_MODES).optional(),
     EMAIL_OTP_MODE: z.enum(EMAIL_OTP_MODES).optional(),
+    SUPER_ADMIN_EMAIL: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email('SUPER_ADMIN_EMAIL must be a valid email address'),
+    SUPER_ADMIN_PHONE: z.string().trim().optional(),
     DEMO_OTP: z.string().trim().optional(),
     DEMO_DB_NAME: z.string().trim().optional(),
     MSG91_AUTH_KEY: z.string().trim().optional(),

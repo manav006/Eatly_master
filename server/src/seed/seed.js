@@ -9,19 +9,22 @@ import { MenuCategory, MenuItem } from '../modules/menu/model.js';
 import { ensureDefaultSettings } from '../modules/settings/service.js';
 import { Coupon } from '../modules/coupons/model.js';
 import { RiderProfile } from '../modules/delivery/model.js';
+import { migrateRoles } from './migrateRoles.js';
 
 const SEED_CENTER = { lat: 22.3, lng: 73.36, label: 'Parul University, Waghodia (Vadodara)' };
 const RIDER_SEED_LOCATION = { lat: 22.3, lng: 73.36, label: 'Parul University, Waghodia' };
 
+// Every seeded account is a plain customer; restaurant/rider capabilities
+// come from the seeded restaurant/rider documents below. There is no seeded
+// admin - admins come from SUPER_ADMIN_EMAIL or create-admin only.
 const DEMO_USERS = [
-  { phone: '+919000000001', name: 'Eatly Admin', role: 'admin', email: 'admin@demo.eatly.test' },
   { phone: '+919000000002', name: 'Asha Customer', role: 'customer', email: 'customer@demo.eatly.test' },
   { phone: '+919000000003', name: 'Ravi Customer', role: 'customer', email: 'customer2@demo.eatly.test' },
-  { phone: '+919000000004', name: 'Sam Rider', role: 'rider', email: 'rider@demo.eatly.test' },
-  { phone: '+919000000005', name: 'Neha Rider', role: 'rider', email: 'rider2@demo.eatly.test' },
-  { phone: '+919000000006', name: 'Maharaja Owner', role: 'restaurant_owner', email: 'owner@demo.eatly.test' },
-  { phone: '+919000000007', name: 'Pizza Owner', role: 'restaurant_owner', email: 'owner2@demo.eatly.test' },
-  { phone: '+919000000008', name: 'Biryani Owner', role: 'restaurant_owner', email: 'owner3@demo.eatly.test' },
+  { phone: '+919000000004', name: 'Sam Rider', role: 'customer', email: 'rider@demo.eatly.test' },
+  { phone: '+919000000005', name: 'Neha Rider', role: 'customer', email: 'rider2@demo.eatly.test' },
+  { phone: '+919000000006', name: 'Maharaja Owner', role: 'customer', email: 'owner@demo.eatly.test' },
+  { phone: '+919000000007', name: 'Pizza Owner', role: 'customer', email: 'owner2@demo.eatly.test' },
+  { phone: '+919000000008', name: 'Biryani Owner', role: 'customer', email: 'owner3@demo.eatly.test' },
 ];
 
 const RIDERS = [
@@ -377,6 +380,10 @@ async function run() {
   }
 
   await connectDatabase();
+
+  // Convert any legacy stored roles to customer (capabilities are derived).
+  const { modified } = await migrateRoles();
+  if (modified) console.log(`[seed] Migrated ${modified} legacy role(s) to customer.`);
 
   if (process.argv.includes('--reset')) {
     await mongoose.connection.dropDatabase();

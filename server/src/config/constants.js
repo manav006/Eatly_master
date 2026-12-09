@@ -6,11 +6,10 @@ export const TERMS_VERSION = '2026-12-07';
 // Bump this when the API changes shape; shown on /health and in Swagger.
 export const APP_VERSION = '0.1.0';
 
+// Platform role only. Restaurant ownership and rider status are
+// capabilities derived from restaurant/rider documents, never stored roles.
 export const ROLES = {
   CUSTOMER: 'customer',
-  RESTAURANT_OWNER: 'restaurant_owner',
-  RESTAURANT_STAFF: 'restaurant_staff',
-  RIDER: 'rider',
   ADMIN: 'admin',
 };
 

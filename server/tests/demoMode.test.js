@@ -21,11 +21,12 @@ afterEach(() => {
 });
 
 async function seedDemoUsers() {
+  // All seeded demo accounts are plain customers; owner/rider personas are
+  // capabilities attached by the seed (restaurant/rider documents).
   await User.create([
     { email: DEMO_EMAILS.customer, name: 'Demo Customer', role: 'customer' },
-    { email: DEMO_EMAILS.restaurant_owner, name: 'Demo Owner', role: 'restaurant_owner' },
-    { email: DEMO_EMAILS.rider, name: 'Demo Rider', role: 'rider' },
-    { email: DEMO_EMAILS.admin, name: 'Demo Admin', role: 'admin' },
+    { email: DEMO_EMAILS['restaurant-owner'], name: 'Demo Owner', role: 'customer' },
+    { email: DEMO_EMAILS.rider, name: 'Demo Rider', role: 'customer' },
   ]);
 }
 
@@ -34,7 +35,7 @@ describe('DEMO_MODE one-click demo login', () => {
     await seedDemoUsers();
     process.env.DEMO_MODE = 'false';
 
-    const res = await request(app).post(`${API}/auth/demo-login`).send({ role: 'customer' });
+    const res = await request(app).post(`${API}/auth/demo-login`).send({ persona: 'customer' });
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('DEMO_NOT_ENABLED');
 
@@ -49,11 +50,13 @@ describe('DEMO_MODE one-click demo login', () => {
     const config = await request(app).get(`${API}/config`);
     expect(config.body.data.demoMode).toBe(true);
 
-    for (const role of ['customer', 'restaurant_owner', 'rider', 'admin']) {
-      const res = await request(app).post(`${API}/auth/demo-login`).send({ role });
+    for (const persona of ['customer', 'restaurant-owner', 'rider']) {
+      const res = await request(app).post(`${API}/auth/demo-login`).send({ persona });
       expect(res.status).toBe(200);
-      expect(res.body.data.user.role).toBe(role);
-      expect(res.body.data.user.email).toBe(DEMO_EMAILS[role]);
+      // Every demo account is a plain customer - never an admin.
+      expect(res.body.data.user.role).toBe('customer');
+      expect(res.body.data.user.capabilities.isAdmin).toBe(false);
+      expect(res.body.data.user.email).toBe(DEMO_EMAILS[persona]);
       expect(res.body.data.accessToken).toEqual(expect.any(String));
       expect(res.body.data.refreshToken).toEqual(expect.any(String));
       expect(res.body.data.isNewUser).toBe(false);
@@ -62,16 +65,20 @@ describe('DEMO_MODE one-click demo login', () => {
 
   test('returns 404 when the demo account has not been seeded', async () => {
     process.env.DEMO_MODE = 'true';
-    const res = await request(app).post(`${API}/auth/demo-login`).send({ role: 'customer' });
+    const res = await request(app).post(`${API}/auth/demo-login`).send({ persona: 'customer' });
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('DEMO_USER_NOT_FOUND');
   });
 
-  test('validates the role', async () => {
+  test('validates the persona and has no admin persona', async () => {
     process.env.DEMO_MODE = 'true';
-    const res = await request(app).post(`${API}/auth/demo-login`).send({ role: 'superuser' });
+    const res = await request(app).post(`${API}/auth/demo-login`).send({ persona: 'superuser' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+
+    const admin = await request(app).post(`${API}/auth/demo-login`).send({ persona: 'admin' });
+    expect(admin.status).toBe(400);
+    expect(admin.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   test('phone OTP flow is unaffected while demo mode is on', async () => {
@@ -105,6 +112,7 @@ describe('production config guard with DEMO_MODE', () => {
     JWT_SECRET: 'a'.repeat(40),
     JWT_REFRESH_SECRET: 'b'.repeat(40),
     CLIENT_URL: 'https://eatly.in',
+    SUPER_ADMIN_EMAIL: 'owner@eatly.in',
     CLOUDINARY_CLOUD_NAME: 'eatly',
     CLOUDINARY_API_KEY: 'key',
     CLOUDINARY_API_SECRET: 'secret',

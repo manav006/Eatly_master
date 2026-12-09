@@ -71,6 +71,7 @@ to start** when any of these is wrong:
 - the keys for an enabled mode are missing: `MSG91_AUTH_KEY` + `MSG91_TEMPLATE_ID` for `PHONE_OTP_MODE=sms`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` for `EMAIL_OTP_MODE=smtp`
 - both login modes are `off`, or `PHONE_OTP_MODE=fixed` without the demo exception (`DEMO_MODE=true` **and** the `MONGODB_URI` database name equals `DEMO_DB_NAME`)
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` is missing
+- `SUPER_ADMIN_EMAIL` is missing or not a valid email (the platform owner; required in production)
 
 You can try it safely:
 
@@ -105,6 +106,8 @@ Remove-Item Env:NODE_ENV
 | `PHONE_OTP_MODE` | yes | `fixed` \| `sms` \| `off` — in production `fixed` only for the demo database (below) |
 | `EMAIL_OTP_MODE` | no | `smtp` \| `off` (default `off`) |
 | `DEMO_OTP`, `DEMO_DB_NAME` | demo only | Fixed demo code and the database name it is allowed on |
+| `SUPER_ADMIN_EMAIL` | yes | Owner email: signing in with this verified email makes that account super admin |
+| `SUPER_ADMIN_PHONE` | no | Optional phone alternative for the super admin identity |
 | `DEMO_MODE` | **must be `false`/unset for a real launch** | Public portfolio demo only: one-click demo logins + fixed OTP allowed in production (section 9c) |
 | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID` | for `PHONE_OTP_MODE=sms` | SMS OTP |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for `EMAIL_OTP_MODE=smtp` | Email OTP (see section 9b) |
@@ -129,25 +132,25 @@ Everything prefixed `VITE_` is **public** in the built website. Never put a secr
 
 ---
 
-## 5. First admin account
+## 5. How to become admin (super admin + team)
 
-Create or promote an admin for a phone number (works in production):
+There is **no admin signup and no demo admin login**. Admins are created only two ways:
 
-```powershell
-cd server
-# Point MONGODB_URI at the production database in .env first.
-npm run create-admin -- +919000000001
-```
+1. **Super admin (you, the owner):** set `SUPER_ADMIN_EMAIL` (required in production) in
+   `server/.env`, enable `EMAIL_OTP_MODE=smtp`, then sign in with that email using the real
+   emailed code. That account automatically becomes admin with `isSuperAdmin: true`.
+   (Or bootstrap from the terminal: `npm run create-admin -- you@example.com` — works in
+   production too, and marks you super admin when the email matches `SUPER_ADMIN_EMAIL`.)
+2. **Other admins:** the super admin invites them from **Admin → Team** by email. They become
+   admins only after signing in with that exact email using the real emailed code (invite
+   expires in 7 days, single use). The super admin can remove admins and cancel invites there;
+   nobody can remove the super admin, and admins cannot remove themselves.
 
-Expected output:
-
-```
-[create-admin] Created a new admin account for +919000000001.
-[create-admin] Log in with this number and the OTP sent to it.
-```
-
-Running it again says "is already an admin" - it is safe to repeat. Remove the demo admin phone from
-your production database if you seeded there by mistake.
+Admin routes additionally require a **real verified login**: sessions from the fixed demo OTP
+are rejected in demo mode and production (plain local development is the only exception).
+If an old database still has `restaurant_owner`/`rider` stored roles, run
+`npm run migrate-roles` once — everyone becomes a customer, and restaurant/rider capabilities
+come from their existing documents.
 
 ---
 
@@ -282,14 +285,16 @@ DEMO_DB_NAME=eatly_demo
 ```
 
 Then run `npm run seed` once so the demo accounts exist, and the login page shows one-click
-**Demo customer / Demo restaurant / Demo rider / Demo admin** buttons (the API reports
+**Demo customer / Demo restaurant / Demo rider** buttons (the API reports
 `demoMode: true` from `GET /api/v1/config`, and `POST /api/v1/auth/demo-login` issues tokens for the
-seeded `@demo.eatly.test` accounts). With `PHONE_OTP_MODE=fixed` visitors can also log in manually with
+seeded plain-customer `@demo.eatly.test` accounts — there is deliberately no demo admin; demo-login
+only accepts `{ persona: "customer" | "restaurant-owner" | "rider" }` and never creates an admin
+session). With `PHONE_OTP_MODE=fixed` visitors can also log in manually with
 the fixed code (`DEMO_OTP`, default `123456`). The `/demo` page in the app lists every demo account
 with phone, email and OTP (only in demo mode or development).
 
-> **Warning:** anyone who can reach the demo server can log in as those demo accounts, including the
-> demo admin. Only enable this on a throwaway demo database with demo data — never with real users,
+> **Warning:** anyone who can reach the demo server can log in as those demo accounts.
+> Only enable this on a throwaway demo database with demo data — never with real users,
 > real orders or real money. For a real launch set `DEMO_MODE=false` (or remove it) and use
 > `PHONE_OTP_MODE=sms` and/or `EMAIL_OTP_MODE=smtp`; the production guard then refuses `fixed`
 > (it is allowed only when the database name equals `DEMO_DB_NAME`).

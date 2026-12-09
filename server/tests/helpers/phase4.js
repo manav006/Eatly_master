@@ -14,13 +14,17 @@ export function dayHours(overrides = {}) {
   );
 }
 
+// Legacy role names map onto the capability model: only 'admin' is a
+// stored role now; restaurant_owner/rider fixtures are plain customers
+// (attach a Restaurant/RiderProfile when a test needs the capability).
 export async function makeUser(role = 'customer', overrides = {}) {
   counter += 1;
   const phone = `+91998800${String(counter).padStart(4, '0')}`;
+  const storedRole = role === 'admin' ? 'admin' : 'customer';
   return User.create({
     phone,
     name: `${role} ${counter}`,
-    role,
+    role: storedRole,
     email: `${role}${counter}@eatly.test`,
     ...overrides,
   });

@@ -1,14 +1,52 @@
 import { ApiError } from '../../utils/ApiError.js';
+import { ROLES } from '../../config/constants.js';
 import { TERMS_VERSION } from '../../config/constants.js';
 import { User } from './model.js';
+import { RiderProfile } from '../delivery/model.js';
+import { Restaurant } from '../restaurants/model.js';
 
-export function publicUser(user) {
+// Capabilities are derived fresh from the data on every call: admin flags
+// from the user document, restaurant/rider from their profile documents.
+// Every account is a customer first - admins also get their restaurant /
+// rider capabilities computed (an admin can order like anyone else).
+export async function capabilitiesForUser(user) {
+  const isAdmin = user.role === ROLES.ADMIN;
+  const [restaurant, riderProfile] = await Promise.all([
+    Restaurant.findOne({ owner: user._id }).select('name status').lean(),
+    RiderProfile.findOne({ user: user._id }).select('kycStatus').lean(),
+  ]);
+  return {
+    isAdmin,
+    isSuperAdmin: Boolean(isAdmin && user.isSuperAdmin),
+    restaurant: restaurant
+      ? { id: String(restaurant._id), name: restaurant.name, status: restaurant.status }
+      : null,
+    rider: riderProfile ? { status: riderProfile.kycStatus } : null,
+  };
+}
+
+// Areas this account can open, derived from capabilities. Everyone starts
+// as a customer; restaurant/rider capabilities and the admin flag add areas.
+export async function areasForUser(user, capabilities) {
+  const caps = capabilities || (await capabilitiesForUser(user));
+  const areas = ['customer'];
+  if (caps.rider) areas.push('rider');
+  if (caps.restaurant) areas.push('restaurant');
+  if (caps.isAdmin) areas.push('admin');
+  return areas;
+}
+
+export async function publicUser(user) {
+  const capabilities = await capabilitiesForUser(user);
   return {
     id: user._id,
     phone: user.phone || '',
     name: user.name,
     email: user.email || '',
     role: user.role,
+    isSuperAdmin: Boolean(user.isSuperAdmin),
+    capabilities,
+    areas: await areasForUser(user, capabilities),
     avatarUrl: user.avatarUrl,
     isActive: user.isActive,
     fcmTokens: user.fcmTokens,
@@ -20,7 +58,7 @@ export function publicUser(user) {
   };
 }
 
-export function getProfile(user) {
+export async function getProfile(user) {
   return publicUser(user);
 }
 
@@ -29,8 +67,15 @@ export async function updateProfile(user, patch) {
 
   // Login identifiers (phone/email) are never changed here - they require
   // OTP verification (see modules/auth/service.js identifier functions).
+  // Platform flags are server-only too: never accept them from a client.
   delete fields.phone;
   delete fields.email;
+  delete fields.role;
+  delete fields.isAdmin;
+  delete fields.isSuperAdmin;
+  delete fields.capabilities;
+  delete fields.areas;
+  delete fields.isActive;
 
   Object.assign(user, fields);
   if (fcmToken && !user.fcmTokens.includes(fcmToken)) {

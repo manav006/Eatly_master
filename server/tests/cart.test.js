@@ -61,14 +61,15 @@ describe('cart routes auth', () => {
     expect(res.body.error.code).toBe('AUTH_REQUIRED');
   });
 
-  test('cart routes reject non-customer roles', async () => {
+  test('cart routes accept any active account (customer-first model)', async () => {
     const owner = await makeUser('restaurant_owner');
     const res = await request(app)
       .post(`${API}/cart/items`)
       .set(auth(tokenFor(owner)))
       .send({});
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('FORBIDDEN');
+    // Guard passes (any active user); the empty body then fails validation.
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 });
 

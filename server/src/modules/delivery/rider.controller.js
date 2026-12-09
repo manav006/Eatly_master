@@ -21,7 +21,7 @@ export const postRegister = asyncHandler(async (req, res) => {
   const profile = await registerRider(req.user, req.body);
   res.status(201).json({
     success: true,
-    data: { profile: serializeRiderProfile(profile, req.user), role: req.user.role },
+    data: { profile: serializeRiderProfile(profile, req.user) },
     error: null,
     meta: null,
   });

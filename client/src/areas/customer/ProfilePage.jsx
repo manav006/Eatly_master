@@ -10,7 +10,6 @@ import {
 import { logout as logoutApi } from '../../api/auth.js';
 import { disconnectSocket } from '../../lib/socket.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
-import PartnerLinks from '../../components/PartnerLinks.jsx';
 
 const RESEND_SECONDS = 60;
 
@@ -254,8 +253,26 @@ export default function ProfilePage() {
           <dd className="col-span-2 font-medium">{user?.phone || 'Not added'}</dd>
           <dt className="text-gray-500">Email</dt>
           <dd className="col-span-2 font-medium">{user?.email || 'Not added'}</dd>
-          <dt className="text-gray-500">Role</dt>
-          <dd className="col-span-2 font-medium">{user?.role}</dd>
+          <dt className="text-gray-500">Account</dt>
+          <dd className="col-span-2 font-medium">
+            {/* Everyone is a customer first; capabilities and the admin
+                flag are shown alongside. */}
+            {`Customer${
+              user?.capabilities?.isAdmin
+                ? user.capabilities.isSuperAdmin
+                  ? ' · Super admin'
+                  : ' · Admin'
+                : ''
+            }${
+              user?.capabilities?.restaurant
+                ? ` · Restaurant: ${user.capabilities.restaurant.name || 'yours'} (${user.capabilities.restaurant.status || ''})`
+                : ''
+            }${
+              user?.capabilities?.rider
+                ? ` · Rider (${user.capabilities.rider.status || ''})`
+                : ''
+            }`}
+          </dd>
         </dl>
         <p className="mt-3 text-sm">
           <Link to="/" className="font-semibold text-eatly underline">
@@ -263,8 +280,6 @@ export default function ProfilePage() {
           </Link>
         </p>
       </div>
-
-      <PartnerLinks />
 
       <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6">
         <label className="block">

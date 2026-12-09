@@ -7,6 +7,8 @@ import { User } from '../src/modules/users/model.js';
 import { setMailTransport } from '../src/services/mail.service.js';
 import { validateOtpModeConfig } from '../src/config/productionEnv.js';
 import { signAccessToken } from '../src/utils/token.js';
+import { RiderProfile } from '../src/modules/delivery/model.js';
+import { seedRestaurant } from './helpers/phase4.js';
 
 const API = '/api/v1';
 const originalPhoneMode = process.env.PHONE_OTP_MODE;
@@ -140,7 +142,7 @@ describe('adding identifiers to a profile (OTP-verified)', () => {
       .set(headers)
       .send({ email: 'both-ways@example.com', otp: requested.body.data.devOtp });
     expect(added.status).toBe(200);
-    expect(String(added.body.data.id)).toBe(String(session.user._id));
+    expect(String(added.body.data.id)).toBe(String(session.user.id));
     expect(added.body.data.email).toBe('both-ways@example.com');
     expect(added.body.data.phone).toBe('+919000000010');
 
@@ -148,7 +150,7 @@ describe('adding identifiers to a profile (OTP-verified)', () => {
     // the follow-on email login is not blocked by the identifier request.
     await OtpRequest.deleteMany({ identifier: 'email:both-ways@example.com' });
     const byEmail = await loginByEmail('both-ways@example.com');
-    expect(String(byEmail.user._id)).toBe(String(session.user._id));
+    expect(String(byEmail.user.id)).toBe(String(session.user.id));
   });
 
   test('a wrong OTP does not save the identifier', async () => {
@@ -167,7 +169,7 @@ describe('adding identifiers to a profile (OTP-verified)', () => {
     expect(wrong.status).toBe(400);
     expect(wrong.body.error.code).toBe('INVALID_OTP');
 
-    const user = await User.findById(session.user._id);
+    const user = await User.findById(session.user.id);
     expect(user.email).toBeUndefined();
   });
 
@@ -211,7 +213,8 @@ describe('become a partner (customer entry points, API side)', () => {
     expect(res.body.data.restaurant.status).toBe('pending');
 
     const upgraded = await User.findById(customer._id);
-    expect(upgraded.role).toBe('restaurant_owner');
+    // Registration never changes the platform role - it stays a customer.
+    expect(upgraded.role).toBe('customer');
 
     const mine = await request(app)
       .get(`${API}/restaurant-portal/me`)
@@ -239,12 +242,70 @@ describe('become a partner (customer entry points, API side)', () => {
     expect(after.body.data.kycStatus).toBe('pending');
 
     const upgraded = await User.findById(customer._id);
-    expect(upgraded.role).toBe('rider');
+    expect(upgraded.role).toBe('customer');
   });
 
-  test('login returns the role used for area redirects', async () => {
-    await User.create({ email: 'the-rider@example.com', name: 'Rae Rider', role: 'rider' });
+  test('login returns capabilities used for area redirects', async () => {
+    const riderUser = await User.create({ email: 'the-rider@example.com', name: 'Rae Rider' });
+    await RiderProfile.create({
+      user: riderUser._id,
+      vehicleType: 'bike',
+      vehicleNo: 'GJ06ZZ0002',
+      licenseNo: 'GJ0620202222',
+    });
     const session = await loginByEmail('the-rider@example.com');
-    expect(session.user.role).toBe('rider');
+    expect(session.user.role).toBe('customer');
+    expect(session.user.capabilities.rider).toBeTruthy();
+    expect(session.user.areas).toEqual(expect.arrayContaining(['customer', 'rider']));
+  });
+});
+
+describe('account capabilities (areas + customer-area access)', () => {
+  test('a rider account can use the customer area and reports its areas', async () => {
+    const rider = await User.create({
+      phone: '+919000000030',
+      name: 'Switching Rider',
+    });
+    await RiderProfile.create({
+      user: rider._id,
+      vehicleType: 'bike',
+      vehicleNo: 'GJ06ZZ0001',
+      licenseNo: 'GJ0620201111',
+    });
+    const headers = { Authorization: `Bearer ${signAccessToken(rider)}` };
+
+    const cart = await request(app).get(`${API}/cart`).set(headers);
+    expect(cart.status).toBe(200);
+
+    const me = await request(app).get(`${API}/users/me`).set(headers);
+    expect(me.body.data.areas).toEqual(expect.arrayContaining(['customer', 'rider']));
+  });
+
+  test('a restaurant owner can use the customer area and reports its areas', async () => {
+    const restaurant = await seedRestaurant();
+    const owner = await User.findById(restaurant.owner);
+    const headers = { Authorization: `Bearer ${signAccessToken(owner)}` };
+
+    const cart = await request(app).get(`${API}/cart`).set(headers);
+    expect(cart.status).toBe(200);
+
+    const me = await request(app).get(`${API}/users/me`).set(headers);
+    expect(me.body.data.areas).toEqual(expect.arrayContaining(['customer', 'restaurant']));
+  });
+
+  test('a plain customer reports only the customer area; admins are customers too', async () => {
+    const customer = await User.create({ phone: '+919000000031', name: 'Plain Customer' });
+    const me = await request(app)
+      .get(`${API}/users/me`)
+      .set({ Authorization: `Bearer ${signAccessToken(customer)}` });
+    expect(me.body.data.areas).toEqual(['customer']);
+
+    const admin = await User.create({ phone: '+919000000032', name: 'Boss', role: 'admin' });
+    const headers = { Authorization: `Bearer ${signAccessToken(admin)}` };
+    // Customer routes accept any active account (requireAuth).
+    const cart = await request(app).get(`${API}/cart`).set(headers);
+    expect(cart.status).toBe(200);
+    const adminMe = await request(app).get(`${API}/users/me`).set(headers);
+    expect(adminMe.body.data.areas).toEqual(['customer', 'admin']);
   });
 });

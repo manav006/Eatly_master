@@ -15,6 +15,7 @@
     "seed:reset": "node src/seed/seed.js --reset",
     "seed:demo-orders": "node src/seed/demoOrders.js",
     "create-admin": "node src/seed/createAdmin.js",
+    "migrate-roles": "node src/seed/migrateRoles.js",
     "sync-indexes": "node src/seed/syncIndexes.js",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand"
   },

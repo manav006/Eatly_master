@@ -5,7 +5,6 @@ import {
   OFFER_RESPONSE,
   ORDER_STATUS,
   RIDER_KYC_STATUS,
-  ROLES,
 } from '../../config/constants.js';
 import { encryptValue, maskAccountNumber } from '../../utils/encryption.js';
 import { documentSignedUrl } from '../uploads/cloudinary.service.js';
@@ -133,10 +132,8 @@ function bankFields(bank) {
 }
 
 export async function registerRider(user, payload) {
-  if ([ROLES.ADMIN, ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF].includes(user.role)) {
-    throw new ApiError(403, 'FORBIDDEN', 'This account cannot register as a delivery partner.');
-  }
-
+  // Any signed-in account may apply as a rider; this never changes the
+  // user's platform role (the rider profile is the capability).
   const existing = await RiderProfile.findOne({ user: user._id });
   if (existing) {
     throw new ApiError(409, 'RIDER_EXISTS', 'You already have a delivery partner profile.');
@@ -150,11 +147,6 @@ export async function registerRider(user, payload) {
     kycStatus: RIDER_KYC_STATUS.PENDING,
     bank: bankFields(payload.bank) || {},
   });
-
-  if (user.role !== ROLES.RIDER) {
-    user.role = ROLES.RIDER;
-    await user.save();
-  }
 
   await notifyAdmins({
     type: 'approval_pending',

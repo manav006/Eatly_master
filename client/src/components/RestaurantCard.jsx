@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom';
+import { Clock, MapPin, Wallet } from 'lucide-react';
 import { formatPaise } from '../lib/format.js';
 import FavoriteButton from './FavoriteButton.jsx';
+import FoodImage from './ui/FoodImage.jsx';
+import RatingBadge from './ui/RatingBadge.jsx';
 
 export default function RestaurantCard({ restaurant, showDistance = true }) {
   const {
@@ -15,47 +18,62 @@ export default function RestaurantCard({ restaurant, showDistance = true }) {
     costForTwo,
     isVegOnly,
     isOpen,
+    offer,
   } = restaurant;
 
   return (
     <Link
       to={`/restaurants/${id}`}
-      className="block overflow-hidden rounded-xl bg-white shadow-sm transition hover:shadow-md"
+      className="group block overflow-hidden rounded-card border border-ink-100 bg-white shadow-card transition hover:-translate-y-0.5 hover:shadow-lift"
     >
-      <div className="relative h-36 w-full bg-gray-200">
-        {coverUrl ? (
-          <img src={coverUrl} alt={name} className="h-full w-full object-cover" loading="lazy" />
-        ) : null}
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-ink-100">
+        <FoodImage src={coverUrl} alt={name} className="transition duration-300 group-hover:scale-[1.03]" />
         {!isOpen ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-            <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-gray-800">
+          <div className="absolute inset-0 flex items-center justify-center bg-ink-900/55">
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-ink-800">
               Currently closed
             </span>
           </div>
         ) : null}
         {isVegOnly ? (
-          <span className="absolute left-2 top-2 rounded bg-green-600 px-2 py-0.5 text-[11px] font-bold text-white">
+          <span className="absolute left-3 top-3 rounded-md bg-green-700 px-2 py-0.5 text-[11px] font-bold text-white shadow">
             PURE VEG
           </span>
         ) : null}
-        <FavoriteButton restaurantId={id} className="absolute right-2 top-2" />
+        {offer ? (
+          <span className="absolute bottom-3 left-3 rounded-md bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white shadow">
+            {offer}
+          </span>
+        ) : null}
+        <FavoriteButton restaurantId={id} className="absolute right-3 top-3" />
       </div>
 
-      <div className="p-3">
+      <div className="p-4">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="truncate text-base font-semibold text-gray-900">{name}</h3>
-          {ratingAvg > 0 ? (
-            <span className="flex shrink-0 items-center gap-1 rounded bg-green-600 px-1.5 py-0.5 text-xs font-bold text-white">
-              ★ {ratingAvg.toFixed(1)}
+          <h3 className="truncate text-base font-bold text-ink-900">{name}</h3>
+          <RatingBadge rating={ratingAvg} />
+        </div>
+        <p className="mt-1 truncate text-sm text-ink-500">{(cuisines || []).join(', ')}</p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-ink-600">
+          {etaMinutes != null ? (
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-3.5 w-3.5 text-ink-400" aria-hidden="true" />
+              {etaMinutes} min
             </span>
           ) : null}
-        </div>
-        <p className="mt-1 truncate text-sm text-gray-500">{(cuisines || []).join(', ')}</p>
-        <div className="mt-2 flex items-center gap-3 text-xs text-gray-600">
-          {etaMinutes != null ? <span>{etaMinutes} min</span> : null}
-          {showDistance && distanceKm != null ? <span>{distanceKm} km</span> : null}
-          {costForTwo ? <span>{formatPaise(costForTwo)} for two</span> : null}
-          {ratingCount > 0 ? <span className="ml-auto text-gray-400">{ratingCount} ratings</span> : null}
+          {showDistance && distanceKm != null ? (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3.5 w-3.5 text-ink-400" aria-hidden="true" />
+              {distanceKm} km
+            </span>
+          ) : null}
+          {costForTwo ? (
+            <span className="inline-flex items-center gap-1">
+              <Wallet className="h-3.5 w-3.5 text-ink-400" aria-hidden="true" />
+              {formatPaise(costForTwo)} for two
+            </span>
+          ) : null}
+          {ratingCount > 0 ? <span className="text-ink-400">{ratingCount} ratings</span> : null}
         </div>
       </div>
     </Link>

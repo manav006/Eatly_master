@@ -2,12 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchRestaurant, fetchRestaurantMenu } from '../../api/discovery.js';
-import { addCartItem, clearCart } from '../../api/cart.js';
+import { ChevronLeft, Clock, MapPin, Minus, Plus, Share2 } from 'lucide-react';
+import { addCartItem, clearCart, updateCartItem, removeCartItem } from '../../api/cart.js';
 import { useCart } from '../../lib/cartHooks.js';
 import { useAuthStore } from '../../store/authStore.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
-import VegSymbol from '../../components/VegSymbol.jsx';
+import FoodImage from '../../components/ui/FoodImage.jsx';
+import RatingBadge from '../../components/ui/RatingBadge.jsx';
+import VegIcon from '../../components/ui/VegIcon.jsx';
+import { useToast } from '../../components/ui/Toast.jsx';
 import FavoriteButton from '../../components/FavoriteButton.jsx';
 import RestaurantReviewsSection from '../../components/RestaurantReviewsSection.jsx';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
@@ -79,7 +83,7 @@ function CustomiseSheet({ item, restaurantId, adding, error, onAdd, onClose }) {
 
         <div className="px-4 py-3">
           <div className="flex items-center gap-2">
-            <VegSymbol isVeg={item.isVeg} />
+            <VegIcon veg={item.isVeg} />
             <p className="text-sm font-semibold">{item.name}</p>
           </div>
           {item.description ? (
@@ -237,6 +241,7 @@ export default function RestaurantPage() {
   const location = useCurrentLocation();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [customiseItem, setCustomiseItem] = useState(null);
   const [activeCategory, setActiveCategory] = useState('');
   const [cartError, setCartError] = useState('');
@@ -291,6 +296,27 @@ export default function RestaurantPage() {
       setCartError(apiErrorMessage(error));
     },
   });
+
+  const quantityMutation = useMutation({
+    mutationFn: ({ cartItemId, quantity }) =>
+      quantity > 0 ? updateCartItem(cartItemId, quantity) : removeCartItem(cartItemId),
+    onSuccess: (cart) => queryClient.setQueryData(['cart'], cart),
+    onError: (error) => setCartError(apiErrorMessage(error)),
+  });
+
+  async function shareRestaurant() {
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: restaurant?.name || 'Eatly restaurant', url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied to clipboard');
+      }
+    } catch {
+      // User cancelled the share sheet or clipboard is unavailable.
+    }
+  }
 
   useEffect(() => {
     if (!lastAddedId) return undefined;
@@ -356,49 +382,72 @@ export default function RestaurantPage() {
   }
 
   return (
-    <div>
-      <div className="relative h-44 w-full bg-gray-200">
-        {restaurant.coverUrl ? (
-          <img src={restaurant.coverUrl} alt="" className="h-full w-full object-cover" />
-        ) : null}
+    <div className="mx-auto w-full max-w-shell">
+      <div className="relative h-52 w-full overflow-hidden bg-ink-100 sm:h-64 sm:rounded-b-card">
+        <FoodImage src={restaurant.coverUrl} alt={restaurant.name} />
+        <div className="absolute inset-0 bg-gradient-to-t from-ink-900/40 to-transparent" />
         <button
           onClick={() => navigate(-1)}
-          className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg shadow"
-          aria-label="Back"
+          className="absolute left-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-white shadow"
+          aria-label="Go back"
         >
-          ←
+          <ChevronLeft className="h-6 w-6" aria-hidden="true" />
         </button>
         {!restaurant.isOpen ? (
-          <div className="absolute inset-x-0 bottom-0 bg-black/60 px-4 py-2 text-center text-xs font-bold text-white">
+          <div className="absolute inset-x-0 bottom-0 bg-ink-900/70 px-4 py-2 text-center text-xs font-bold text-white">
             This restaurant is closed right now
           </div>
         ) : null}
       </div>
 
-      <div className="border-b border-gray-100 bg-white px-4 py-4">
+      <div className="border-b border-ink-100 bg-white px-4 py-4 shadow-card sm:mx-4 sm:mt-4 sm:rounded-card sm:border sm:px-6">
         <div className="flex items-start justify-between gap-2">
-          <h1 className="text-xl font-extrabold">{restaurant.name}</h1>
-          <div className="flex shrink-0 items-center gap-2">
-            {restaurant.ratingAvg > 0 ? (
-              <span className="flex items-center gap-1 rounded bg-green-600 px-2 py-1 text-sm font-bold text-white">
-                ★ {restaurant.ratingAvg.toFixed(1)}
-                {restaurant.ratingCount > 0 ? (
-                  <span className="text-[10px] font-normal">({restaurant.ratingCount})</span>
-                ) : null}
-              </span>
-            ) : null}
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink-900">{restaurant.name}</h1>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <RatingBadge rating={restaurant.ratingAvg} />
             <FavoriteButton restaurantId={restaurantId} />
+            <button
+              type="button"
+              onClick={shareRestaurant}
+              aria-label="Share this restaurant"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-ink-600 hover:bg-ink-100"
+            >
+              <Share2 className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
         </div>
-        <p className="mt-1 text-sm text-gray-500">{(restaurant.cuisines || []).join(', ')}</p>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
-          {restaurant.etaMinutes != null ? <span>{restaurant.etaMinutes} min delivery</span> : null}
-          {restaurant.distanceKm != null ? <span>{restaurant.distanceKm} km away</span> : null}
+        <p className="mt-1 text-sm text-ink-500">
+          {(restaurant.cuisines || []).join(', ')}
+          {restaurant.ratingCount > 0 ? ` · ${restaurant.ratingCount} ratings` : ''}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-ink-600">
+          {restaurant.etaMinutes != null ? (
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-4 w-4 text-ink-400" aria-hidden="true" />
+              {restaurant.etaMinutes} min delivery
+            </span>
+          ) : null}
+          {restaurant.distanceKm != null ? (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-4 w-4 text-ink-400" aria-hidden="true" />
+              {restaurant.distanceKm} km away
+            </span>
+          ) : null}
           {restaurant.costForTwo ? <span>{formatPaise(restaurant.costForTwo)} for two</span> : null}
           {restaurant.minOrder ? <span>Min order {formatPaise(restaurant.minOrder)}</span> : null}
+          <span className={restaurant.isOpen ? 'font-semibold text-green-700' : 'font-semibold text-red-600'}>
+            {restaurant.isOpen ? 'Open now' : 'Closed'}
+          </span>
         </div>
+        {restaurant.address ? (
+          <p className="mt-1.5 text-sm text-ink-500">
+            {[restaurant.address.line1, restaurant.address.city, restaurant.address.pincode]
+              .filter(Boolean)
+              .join(', ')}
+          </p>
+        ) : null}
         {restaurant.description ? (
-          <p className="mt-2 text-sm text-gray-600">{restaurant.description}</p>
+          <p className="mt-2 max-w-2xl text-sm text-ink-600">{restaurant.description}</p>
         ) : null}
       </div>
 
@@ -423,23 +472,43 @@ export default function RestaurantPage() {
         </p>
       ) : (
         <>
-          <div className="sticky top-0 z-30 flex gap-2 overflow-x-auto border-b border-gray-100 bg-white px-4 py-2">
-            {categories.map((category) => (
-              <button
-                key={String(category.id)}
-                onClick={() => scrollToCategory(category)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${
-                  activeCategory === String(category.id)
-                    ? 'bg-eatly text-white'
-                    : 'bg-gray-100 text-gray-600'
-                }`}
-              >
-                {category.name}
-              </button>
-            ))}
-          </div>
+          <div className="px-4 pb-24 pt-2 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
+            <div className="no-scrollbar sticky top-[168px] z-30 -mx-4 flex gap-2 overflow-x-auto border-b border-ink-100 bg-white/95 px-4 py-2 backdrop-blur md:top-16 lg:hidden">
+              {categories.map((category) => (
+                <button
+                  key={String(category.id)}
+                  onClick={() => scrollToCategory(category)}
+                  className={`min-h-10 shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                    activeCategory === String(category.id)
+                      ? 'bg-brand-600 text-white'
+                      : 'bg-ink-100 text-ink-600'
+                  }`}
+                >
+                  {category.name}
+                </button>
+              ))}
+            </div>
 
-          <div className="px-4 py-2 pb-24">
+            <aside className="sticky top-20 hidden self-start lg:block" aria-label="Menu categories">
+              <div className="rounded-card border border-ink-100 bg-white p-2 shadow-card">
+                {categories.map((category) => (
+                  <button
+                    key={String(category.id)}
+                    onClick={() => scrollToCategory(category)}
+                    className={`flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-semibold ${
+                      activeCategory === String(category.id)
+                        ? 'bg-brand-50 text-brand-700'
+                        : 'text-ink-700 hover:bg-ink-50'
+                    }`}
+                  >
+                    <span>{category.name}</span>
+                    <span className="text-xs font-medium text-ink-400">{category.items.length}</span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+
+            <div className="min-w-0">
             {categories.map((category) => (
               <section
                 key={String(category.id)}
@@ -462,11 +531,19 @@ export default function RestaurantPage() {
                       const addingThis =
                         addMutation.isPending && addMutation.variables?.menuItemId === item.id;
                       const justAdded = lastAddedId === item.id;
+                      const simpleLine = !customisable
+                        ? (cart?.items || []).find(
+                            (line) =>
+                              String(line.menuItem?.id || line.menuItem?._id || '') === String(item.id) &&
+                              !line.variant &&
+                              !(line.addons?.length)
+                          )
+                        : null;
                       return (
-                        <li key={String(item.id)} className="flex items-start gap-3 py-3">
+                        <li key={String(item.id)} className="flex items-start gap-3 py-4">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <VegSymbol isVeg={item.isVeg} />
+                              <VegIcon veg={item.isVeg} />
                               <p className="truncate text-sm font-semibold">{item.name}</p>
                               {item.isBestseller ? (
                                 <span className="shrink-0 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-600">
@@ -489,40 +566,73 @@ export default function RestaurantPage() {
                               </span>
                             ) : null}
                           </div>
-                          <div className="flex w-20 shrink-0 flex-col items-end gap-2">
-                            {item.imageUrl ? (
-                              <img
-                                src={item.imageUrl}
-                                alt=""
-                                className="h-16 w-16 rounded-lg object-cover"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <div className="h-16 w-16 rounded-lg bg-gray-100" />
-                            )}
+                          <div className="flex w-24 shrink-0 flex-col items-stretch gap-2">
+                            <div className="h-24 w-24 overflow-hidden rounded-xl bg-ink-100">
+                              <FoodImage src={item.imageUrl} alt={item.name} />
+                            </div>
                             {item.isAvailable ? (
-                              <button
-                                onClick={() =>
-                                  customisable
-                                    ? setCustomiseItem(item)
-                                    : startAdd({
-                                        restaurantId,
-                                        menuItemId: item.id,
-                                        variantId: null,
-                                        addons: [],
-                                        quantity: 1,
-                                        note: '',
+                              customisable ? (
+                                <button
+                                  onClick={() => setCustomiseItem(item)}
+                                  disabled={addingThis}
+                                  className="min-h-10 rounded-lg border border-brand-600 bg-white px-3 text-xs font-bold text-brand-700 hover:bg-brand-50 disabled:opacity-60"
+                                >
+                                  {addingThis ? 'Adding…' : 'Customise'}
+                                </button>
+                              ) : simpleLine ? (
+                                <div className="flex min-h-10 items-center justify-between rounded-lg bg-brand-600 px-1 text-white shadow">
+                                  <button
+                                    type="button"
+                                    aria-label={simpleLine.quantity === 1 ? `Remove ${item.name}` : `Decrease quantity of ${item.name}`}
+                                    disabled={quantityMutation.isPending}
+                                    onClick={() =>
+                                      quantityMutation.mutate({
+                                        cartItemId: simpleLine.id,
+                                        quantity: simpleLine.quantity - 1,
                                       })
-                                }
-                                disabled={addingThis}
-                                className={`rounded-lg border px-3 py-1 text-xs font-bold ${
-                                  justAdded
-                                    ? 'border-green-600 bg-green-50 text-green-700'
-                                    : 'border-eatly text-eatly'
-                                } disabled:opacity-60`}
-                              >
-                                {justAdded ? '✓ Added' : addingThis ? 'Adding…' : customisable ? 'Customise' : 'Add'}
-                              </button>
+                                    }
+                                    className="flex h-10 w-9 items-center justify-center disabled:opacity-50"
+                                  >
+                                    <Minus className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                  <span className="text-sm font-bold">{simpleLine.quantity}</span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase quantity of ${item.name}`}
+                                    disabled={quantityMutation.isPending || simpleLine.quantity >= 20}
+                                    onClick={() =>
+                                      quantityMutation.mutate({
+                                        cartItemId: simpleLine.id,
+                                        quantity: simpleLine.quantity + 1,
+                                      })
+                                    }
+                                    className="flex h-10 w-9 items-center justify-center disabled:opacity-50"
+                                  >
+                                    <Plus className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() =>
+                                    startAdd({
+                                      restaurantId,
+                                      menuItemId: item.id,
+                                      variantId: null,
+                                      addons: [],
+                                      quantity: 1,
+                                      note: '',
+                                    })
+                                  }
+                                  disabled={addingThis}
+                                  className={`min-h-10 rounded-lg border bg-white px-3 text-xs font-bold shadow-sm disabled:opacity-60 ${
+                                    justAdded
+                                      ? 'border-green-600 bg-green-50 text-green-700'
+                                      : 'border-brand-600 text-brand-700 hover:bg-brand-50'
+                                  }`}
+                                >
+                                  {justAdded ? '✓ Added' : addingThis ? 'Adding…' : 'ADD +'}
+                                </button>
+                              )
                             ) : null}
                           </div>
                         </li>
@@ -533,10 +643,11 @@ export default function RestaurantPage() {
               </section>
             ))}
             {!hasCustomise ? null : (
-              <p className="pb-4 text-center text-[11px] text-gray-400">
+              <p className="pb-4 text-center text-[11px] text-ink-400">
                 Choose a size or add-ons to customise an item.
               </p>
             )}
+            </div>
           </div>
         </>
       )}
@@ -548,10 +659,10 @@ export default function RestaurantPage() {
       />
 
       {cart?.items?.length ? (
-        <div className="fixed inset-x-0 bottom-14 z-40 px-4">
+        <div className="fixed inset-x-0 bottom-20 z-40 px-4 md:bottom-5">
           <button
             onClick={() => navigate('/cart')}
-            className="mx-auto flex w-full max-w-lg items-center justify-between rounded-xl bg-eatly px-4 py-3 text-sm font-bold text-white shadow-lg"
+            className="mx-auto flex min-h-12 w-full max-w-lg items-center justify-between rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white shadow-pop hover:bg-brand-700"
           >
             <span>
               View cart · {cart.itemCount} {cart.itemCount === 1 ? 'item' : 'items'}

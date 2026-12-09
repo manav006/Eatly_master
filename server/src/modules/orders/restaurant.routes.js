@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireRestaurantOwner } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
-import { ROLES } from '../../config/constants.js';
 import {
   restaurantOrderParamsSchema,
   restaurantOrdersQuerySchema,
@@ -20,7 +19,7 @@ import {
 const router = Router();
 
 router.use(authenticate);
-router.use(requireRole(ROLES.RESTAURANT_OWNER, ROLES.RESTAURANT_STAFF));
+router.use(requireRestaurantOwner);
 
 router.get('/', validate(restaurantOrdersQuerySchema, 'query'), getOrders);
 router.get('/:orderId', validate(restaurantOrderParamsSchema, 'params'), getOrderById);

@@ -1,12 +1,11 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireAuth } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
-import { ROLES } from '../../config/constants.js';
 import { favoriteParamsSchema, favoritesQuerySchema } from './schema.js';
 import { postFavorite, deleteFavorite, getFavorites } from './controller.js';
 
 const router = Router();
-router.use(authenticate, requireRole(ROLES.CUSTOMER));
+router.use(authenticate, requireAuth);
 
 router.get('/', validate(favoritesQuerySchema, 'query'), getFavorites);
 router.post('/:restaurantId', validate(favoriteParamsSchema, 'params'), postFavorite);

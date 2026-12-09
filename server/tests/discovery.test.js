@@ -22,7 +22,7 @@ let counter = 0;
 async function makeOwner() {
   counter += 1;
   const phone = `+91991000${String(counter).padStart(4, '0')}`;
-  return User.create({ phone, name: `owner ${counter}`, role: 'restaurant_owner' });
+  return User.create({ phone, name: `owner ${counter}` });
 }
 
 function dayHours(overrides = {}) {

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { demoLogin, fetchPublicConfig } from '../api/auth.js';
 import { DEMO_ACCOUNTS } from '../lib/demoAccounts.js';
-import { areaPathForRole } from '../lib/constants.js';
+import { getMe } from '../api/users.js';
+import { hasExtraArea } from '../lib/areas.js';
 import { useAuthStore } from '../store/authStore.js';
 import { apiErrorMessage } from '../lib/apiError.js';
 
@@ -11,7 +12,7 @@ import { apiErrorMessage } from '../lib/apiError.js';
 // and this page shows a "not available" message instead of the table.
 export default function DemoPage() {
   const navigate = useNavigate();
-  const { setSession } = useAuthStore();
+  const { setSession, setUser } = useAuthStore();
   const [config, setConfig] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -23,17 +24,24 @@ export default function DemoPage() {
   const visible = Boolean(config?.demoMode || import.meta.env.DEV);
   const demoOtp = config?.demoOtp || '123456';
 
-  async function oneClick(role) {
+  async function oneClick(persona) {
     setError('');
-    setBusy(role);
+    setBusy(persona);
     try {
-      const data = await demoLogin(role);
+      const data = await demoLogin(persona);
       setSession(data);
-      if (!data.user.acceptedTermsAt) {
+      let user = data.user;
+      try {
+        user = await getMe();
+        setUser(user);
+      } catch {
+        // Keep the capabilities returned by demo-login.
+      }
+      if (!user.acceptedTermsAt) {
         navigate('/login', { replace: true });
         return;
       }
-      navigate(areaPathForRole(data.user.role), { replace: true });
+      navigate(hasExtraArea(user) ? '/where' : '/', { replace: true });
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
@@ -98,14 +106,18 @@ export default function DemoPage() {
                 <td className="px-4 py-3 text-gray-500">{account.note}</td>
                 {config.demoMode && (
                   <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => oneClick(account.role)}
-                      className="rounded-lg bg-eatly px-3 py-1.5 text-xs font-bold text-white hover:bg-eatly-dark disabled:opacity-60"
-                    >
-                      {busy === account.role ? 'Logging in...' : 'Log in'}
-                    </button>
+                    {account.persona ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => oneClick(account.persona)}
+                        className="rounded-lg bg-eatly px-3 py-1.5 text-xs font-bold text-white hover:bg-eatly-dark disabled:opacity-60"
+                      >
+                        {busy === account.persona ? 'Logging in...' : 'Log in'}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-gray-400">Use phone + OTP</span>
+                    )}
                   </td>
                 )}
               </tr>
@@ -118,15 +130,17 @@ export default function DemoPage() {
         <h2 className="font-bold text-gray-900">How the demo walkthrough works</h2>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-gray-600">
           <li>
-            Log in as a customer and tap <span className="font-semibold">Register your restaurant</span>{' '}
-            (home page or profile). Complete the wizard — the restaurant starts as{' '}
+            Log in as a customer and use <span className="font-semibold">Register your restaurant</span>{' '}
+            in the footer (or visit <span className="font-semibold">/partner</span>). Complete the wizard — the restaurant starts as{' '}
             <span className="font-semibold">pending</span>.
           </li>
           <li>
-            Log in as the demo <span className="font-semibold">admin</span> and approve it under{' '}
+            Approvals are done by an <span className="font-semibold">admin</span> — there is no demo
+            admin login. The server owner signs in with the real emailed code for the{' '}
+            <span className="font-semibold">SUPER_ADMIN_EMAIL</span> account and approves under{' '}
             <span className="font-semibold">Admin → Restaurants</span>. The same applies to new delivery
             partners: <span className="font-semibold">Become a delivery partner</span> creates a pending
-            rider profile that the admin approves under <span className="font-semibold">Admin → Riders</span>.
+            rider profile that an admin approves under <span className="font-semibold">Admin → Riders</span>.
           </li>
           <li>
             Restaurant owners open{' '}

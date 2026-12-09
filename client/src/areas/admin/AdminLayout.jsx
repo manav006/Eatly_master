@@ -3,6 +3,8 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore.js';
 import { useLogout } from '../../lib/useLogout.js';
 import NotificationBell from '../../components/NotificationBell.jsx';
+import ProfileMenu from '../../components/ProfileMenu.jsx';
+import AreaPill from '../../components/AreaPill.jsx';
 
 const NAV = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: '📊' },
@@ -17,6 +19,7 @@ const NAV = [
   { to: '/admin/reports', label: 'Reports', icon: '📈' },
   { to: '/admin/settings', label: 'Settings', icon: '⚙️' },
   { to: '/admin/audit-logs', label: 'Audit log', icon: '📜' },
+  { to: '/admin/team', label: 'Team', icon: '🛡️' },
 ];
 
 function NavItems({ onNavigate }) {
@@ -62,10 +65,9 @@ export default function AdminLayout() {
           </Link>
         </div>
         <div className="flex items-center gap-2">
+          <AreaPill />
           <NotificationBell className="!bg-gray-100 hover:!bg-gray-200" />
-          <button onClick={logout} className="text-xs font-semibold text-gray-600 underline">
-            Log out
-          </button>
+          <ProfileMenu />
         </div>
       </header>
 
@@ -82,7 +84,11 @@ export default function AdminLayout() {
           </Link>
           <div className="mb-3 mt-1 flex items-center justify-between px-2">
             <p className="text-xs text-gray-400">{user?.name || user?.email || user?.phone || ''}</p>
-            <NotificationBell className="!bg-gray-100 hover:!bg-gray-200" />
+            <div className="flex items-center gap-1">
+              <AreaPill />
+              <NotificationBell className="!bg-gray-100 hover:!bg-gray-200" />
+              <ProfileMenu />
+            </div>
           </div>
           <NavItems />
           <div className="mt-auto space-y-2 border-t border-gray-100 pt-3">

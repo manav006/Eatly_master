@@ -210,7 +210,10 @@ server/.env
   DEMO_MODE=false                 (public portfolio demo only: one-click demo logins + fixed OTP in production)
   PHONE_OTP_MODE=fixed|sms|off, EMAIL_OTP_MODE=smtp|off   (independent login modes; fixed phone OTP only in dev or on the DEMO_DB_NAME demo database)
   DEMO_OTP, DEMO_DB_NAME        (fixed demo code + the database it is allowed on)
+  SUPER_ADMIN_EMAIL             (owner: verified login with this email becomes super admin; required in production)
+  SUPER_ADMIN_PHONE             (optional phone alternative for the super admin identity)
   OTP_TTL_MINUTES, OTP_MAX_ATTEMPTS, OTP_PHONE_HOURLY_LIMIT, OTP_IP_HOURLY_LIMIT, OTP_EMAIL_HOURLY_LIMIT, OTP_RESEND_COOLDOWN_SEC
+  SUPER_ADMIN_EMAIL                (required in production; the account that verifies this email becomes super admin), SUPER_ADMIN_PHONE (optional)
   MSG91_AUTH_KEY, MSG91_TEMPLATE_ID, MSG91_SENDER_ID
   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM   (required when EMAIL_OTP_MODE=smtp)
   CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
@@ -278,7 +281,8 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 
 | Collection | Main fields (embedded items shown in braces) |
 |---|---|
-| users | phone (optional, unique sparse), email (optional, lowercase, unique sparse), name, role [customer, restaurant_owner, restaurant_staff, rider, admin], avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId], acceptedTermsAt, acceptedTermsVersion, deleteRequestedAt, deleteRequestReason. At least one of phone/email is required. |
+| users | phone (optional, unique sparse), email (optional, lowercase, unique sparse), name, role [customer, admin] (platform role only), isSuperAdmin (bool, server-set), avatarUrl, isActive, fcmTokens[], addresses[ {label, line1, line2, landmark, city, pincode, location Point, isDefault} ], favorites[restaurantId], acceptedTermsAt, acceptedTermsVersion, deleteRequestedAt, deleteRequestReason. At least one of phone/email is required. Capabilities (restaurant/rider) are derived from documents, never stored roles. |
+| admininvites | email (lowercase), invitedBy (ref users), expiresAt (TTL index, 7 days), usedAt (null until consumed by a real email OTP login) |
 | restaurants | owner (ref users), name, slug, description, phone, email, address {line1, city, pincode}, location Point (2dsphere), cuisines[], costForTwo, isVegOnly, logoUrl, coverUrl, status [pending, approved, rejected, suspended], rejectReason, isOpen, avgPrepTimeMin, commissionPct, packagingFee, minOrder, ratingSum, ratingAvg, ratingCount, hours[ {day, open, close, isClosed} ], documents[ {type [fssai, gst, pan, bank_proof, other], number, fileUrl, verified} ], bank {holderName, accountNoEncrypted, ifsc, upiId} |
 | menucategories | restaurant (ref), name, sortOrder, isActive |
 | menuitems | restaurant (ref), category (ref), name, description, price, imageUrl, isVeg, isAvailable, isBestseller, gstPct, sortOrder, deletedAt, variants[ {name, price} ], addonGroups[ {name, minSelect, maxSelect, addons[ {name, price, isAvailable} ]} ] |
@@ -296,7 +300,7 @@ Collection names are lowercase plural. Every schema uses **timestamps: true**. A
 | auditlogs | admin (ref users), action (e.g. settings.update), targetType, targetId (string ID, or platform for settings), details, at, timestamps. Sorted by at then _id descending. |
 | otps | identifier (`phone:+91...` or `email:user@example.com`), channel [fixed, sms, email], otpHash, attempts, expiresAt (TTL index, auto-deleted) |
 | otprequests | identifier, channel, ip, createdAt (TTL index after 1 hour; used for per-identifier/per-IP limits and the 60-second resend cooldown) |
-| refreshtokens | user (ref), tokenHash, device, expiresAt (TTL index) |
+| refreshtokens | user (ref), tokenHash, authMethod [fixed_otp, sms_otp, email_otp] (preserved across rotation), device, expiresAt (TTL index) |
 
 **Design rules:** orders store **snapshots** (item names, prices, address copied at order time) so later menu edits never change old orders. Use soft delete (deletedAt) for menu items and restaurants. Embed small data that is always read together (variants, add-ons, hours, documents, timeline); use references for large or independent data (orders, reviews, payments).
 
@@ -422,13 +426,14 @@ A delivered order or delivery joins at most one payout (`payoutId`). Generating 
 
 # 10. API reference (base path /api/v1)
 
-Response envelope for every endpoint: **{ success, data, error: { code, message }, meta }**. Lists use pagination (page, limit). Auth header: Bearer access token. Roles: C = customer, R = restaurant, D = rider, A = admin.
+Response envelope for every endpoint: **{ success, data, error: { code, message }, meta }**. Lists use pagination (page, limit). Auth header: Bearer access token. Access tokens carry only `sub` (userId) and `authMethod` (`fixed_otp | email_otp | sms_otp`); the user is loaded fresh from the database on every request. Everyone is a customer first — restaurant and rider are capabilities derived from data (returned by `/users/me` and `/auth/me` as `capabilities: { isAdmin, isSuperAdmin, restaurant: {id,name,status}|null, rider: {status}|null }`), and registration creates those documents without changing the account. Role column: C = any signed-in account (customer routes), R = restaurant capability, D = rider capability, A = admin with an acceptable authMethod (fixed_otp is rejected in demo/production; allowed only in plain local development).
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | POST | /auth/otp/request | Public | Send OTP for { phone } or { email } (exactly one; rate limited per identifier and IP, 60 s cooldown) |
-| POST | /auth/otp/verify | Public | Verify OTP, return access and refresh tokens (creates the user on first success) |
-| POST | /auth/demo-login | Public (DEMO_MODE only) | One-click login as a seeded demo account by role { customer, restaurant_owner, rider, admin } (`@demo.eatly.test`); 404 when demo mode is off |
+| POST | /auth/otp/verify | Public | Verify OTP, return access and refresh tokens plus derived capabilities (creates the user on first success; client-sent role/admin fields are ignored) |
+| POST | /auth/demo-login | Public (DEMO_MODE only) | One-click login as a seeded plain-customer demo account by persona { customer, restaurant-owner, rider } (`@demo.eatly.test`); never an admin; 404 when demo mode is off |
+| GET | /auth/me | Any | Signed-in user with freshly derived capabilities (same shape as /users/me) |
 | POST | /auth/refresh | Public | Rotate refresh token |
 | POST | /auth/logout | Any | Revoke refresh token |
 | GET | /config | Public | Public client config: enabled login modes (`phoneOtpMode`, `emailOtpMode`), demo mode and public demo OTP (dev/demo only); never secrets |
@@ -444,7 +449,7 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /restaurants/:id/menu | C | Categories and items with variants and add-ons |
 | GET | /restaurants/:id/reviews?page&limit | Public | Public reviews, newest first, hidden excluded, masked customer names |
 | GET | /search?q&lat&lng&type | C | Search restaurants and dishes (type: all / restaurants / dishes) |
-| POST | /restaurant-portal/register | R | Create restaurant (PENDING) |
+| POST | /restaurant-portal/register | C | Create restaurant (PENDING) for the signed-in account (capability, never a role change; one restaurant per owner for now) |
 | POST | /restaurant-portal/documents | R | Upload and attach documents |
 | GET / PATCH | /restaurant-portal/me | R | Own restaurant, status, open/close toggle |
 | CRUD | /restaurant-portal/menu/categories | R | Manage categories |
@@ -473,7 +478,7 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /notifications/unread-count | Any | Unread badge count |
 | PATCH | /notifications/:id/read | Any | Mark one of my notifications read |
 | POST | /notifications/read-all | Any | Mark all my notifications read |
-| POST | /rider/register and /rider/kyc | D | Rider signup and private KYC documents (resubmit allowed) |
+| POST | /rider/register and /rider/kyc | C | Rider application and private KYC documents (resubmit allowed; creates the rider capability, never a role change) |
 | GET | /rider/me | D | Own profile and KYC status |
 | PATCH | /rider/status | D | Go online / offline (approved riders only) |
 | POST | /rider/location | D | Location ping (also via socket `rider:location`, rate limited) |
@@ -482,6 +487,9 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | POST | /rider/deliveries/:id/reached / picked-up / delivered | D | Delivery steps (delivered needs OTP) |
 | GET | /rider/earnings | D | Today / week / all-time earnings, cash in hand, delivery list |
 | GET | /admin/dashboard | A | KPIs |
+| GET / POST | /admin/admins | A (POST super-admin only) | List admins + pending invites; invite by email (7-day, single-use, consumed on real email OTP login) |
+| DELETE | /admin/admins/:userId | Super admin | Remove admin access (cannot remove the super admin or yourself) |
+| DELETE | /admin/admin-invites/:inviteId | Super admin | Cancel a pending invite |
 | GET / PATCH | /admin/restaurants, /admin/restaurants/:id and /admin/restaurants/:id/approve, reject, suspend, unsuspend, commission | A | Search name with q, filter status, paginate. Unsuspending restores approval and leaves the restaurant closed. |
 | GET / PATCH | /admin/riders and /admin/riders/:id/approve / reject / block | A | Rider moderation |
 | GET | /admin/orders, /admin/orders/:id | A | Filter by status, restaurant ID, rider user ID, exact customerPhone, orderNo, from and to. Detail includes items and timeline. |
@@ -498,6 +506,10 @@ Response envelope for every endpoint: **{ success, data, error: { code, message 
 | GET | /admin/reviews?restaurant&rating&hidden&page&limit | A | Review moderation list |
 | PATCH | /admin/reviews/:id/hide, /admin/reviews/:id/unhide | A | Hide/restore a review; adjusts rating aggregates and writes an audit entry |
 | GET | /admin/account-deletions | A | Users who requested account deletion (handled manually for legal retention) |
+| GET | /admin/admins | A | Admin team: list admins (with Super admin badge) and pending invites (read-only for non-super admins) |
+| POST | /admin/admins | Super admin | Invite an admin by { email } (7-day invite; consumed once after a real emailed OTP login). Audited. |
+| DELETE | /admin/admins/:userId | Super admin | Remove admin access (cannot remove a super admin or yourself). Audited; takes effect on the next request. |
+| DELETE | /admin/admin-invites/:id | Super admin | Cancel a pending invite. Audited. |
 
 
 ## Realtime (Socket.IO) events
@@ -527,6 +539,8 @@ The Socket.IO server runs on the same HTTP server as the API. Every connection m
 | Rider app | Login, Registration and KYC, Pending approval, Home (online toggle), Offer pop-up, Active delivery (pickup then drop), OTP entry, Earnings, Order history, Profile |
 | Restaurant web | Login, Registration wizard, Documents, Approval status, Live orders board, Order history, Menu manager, Item editor, Timings, Offers, Earnings and payouts, Reviews, Settings |
 | Admin web | Login, Dashboard, Restaurants (pending / active), Restaurant review, Riders, Customers, Orders, Order detail, Coupons, Banners, Zones, Settings, Payouts, Reports, Support |
+
+**Layouts and routes (UI redesign):** one design system (Tailwind tokens in `client/tailwind.config.js`: warm red-orange brand, ink greys, 16px cards, soft shadows; reusable primitives in `client/src/components/ui/`). Separate shells per area: customer site (`CustomerShell` - sticky navbar, desktop search, profile dropdown, mobile bottom tabs, footer with the only partner/rider links) at `/`; restaurant partner marketing at `/partner` and dashboard shell (`PartnerShell`, sidebar) at `/restaurant/*` (register wizard at `/partner/register` and `/restaurant/register`); rider marketing at `/ride` and app shell (`RiderShell`, bottom tabs) at `/rider/*` (apply at `/ride/register` and `/rider/register`); admin shell at `/admin/*`. One account can act in several areas: `/users/me` returns `areas` (customer/rider/restaurant derived from role + rider/restaurant profiles; admins separate), the profile dropdown "Switch to" menu shows only accessible areas plus "Work with Eatly" links, and approved riders/owners can order as customers (`requireCustomerArea` server guard). Partner/rider signup prompts never appear on customer pages (footer and profile menu only).
 
 
 # 12. Development roadmap
@@ -558,7 +572,8 @@ Work in this order. Tick items in docs/PROGRESS.md, not here. Each phase ends wi
 - **Server is the source of truth** for prices, totals, discounts and order status. Never trust client-sent amounts.
 - **Security:** validate every input with Zod, auth and role middleware on every protected route, rate limit OTP and login, hash OTPs, helmet, CORS limited to CLIENT_URL, express-mongo-sanitize, never log secrets, encrypt bank account numbers, KYC documents private.
 - **Identity:** phone and email are both optional login identifiers (at least one required, each unique when present). Never assume a user has a phone number - use `user.phone || user.email` in messages and fallbacks.
-- **OTP delivery:** phone and email login are independent: `PHONE_OTP_MODE` is `fixed | sms | off`, `EMAIL_OTP_MODE` is `smtp | off` (the old `OTP_CHANNEL` was removed; startup errors clearly if it is still set). The login screen shows a tab per enabled mode. A fixed phone OTP (`DEV_FIXED_OTP` in development, `DEMO_OTP` in demo mode) is refused in production unless `DEMO_MODE=true` **and** the database name equals `DEMO_DB_NAME` (which also enables the one-click `POST /auth/demo-login` for seeded `@demo.eatly.test` accounts — never enable demo mode with real data). SMS goes through MSG91; email through `src/services/mail.service.js` (Nodemailer) behind `sendOtpEmail(to, otp)` so the provider can be swapped. OTPs are always hashed, 5-minute expiry, 5 attempts, limited per identifier and per IP, with a 60-second resend cooldown. Adding/changing a phone or email on a profile requires OTP verification (`POST /users/me/identifiers/otp/request|verify`) and uniqueness — never accept identifiers through the plain profile PATCH. There is no public admin signup; admins come from `npm run create-admin` or demo login.
+- **Auth model (customer-first):** everyone is a customer first. There is no role selection at login/signup and the server ignores any role/admin/capability fields sent by clients. Restaurant ownership and rider status are capabilities derived from documents (`/users/me` returns them fresh on every call); registering a restaurant or applying as a rider creates those documents without changing the account, and owners/riders can still order with the same login. Admin is a server-set platform flag only: the super admin is the account whose verified email matches `SUPER_ADMIN_EMAIL` (optional `SUPER_ADMIN_PHONE`), other admins come from super-admin email invites, and every one of them needs a real verified login (`authMethod` `email_otp`/`sms_otp`; `fixed_otp` sessions are rejected by admin routes and the admin socket room except in plain local development). Access tokens carry only userId + authMethod.
+- **OTP delivery:** phone and email login are independent: `PHONE_OTP_MODE` is `fixed | sms | off`, `EMAIL_OTP_MODE` is `smtp | off` (the old `OTP_CHANNEL` was removed; startup errors clearly if it is still set). The login screen shows a tab per enabled mode. A fixed phone OTP (`DEV_FIXED_OTP` in development, `DEMO_OTP` in demo mode) is refused in production unless `DEMO_MODE=true` **and** the database name equals `DEMO_DB_NAME` (which also enables the one-click `POST /auth/demo-login` for seeded `@demo.eatly.test` accounts — never enable demo mode with real data). SMS goes through MSG91; email through `src/services/mail.service.js` (Nodemailer) behind `sendOtpEmail(to, otp)` so the provider can be swapped. OTPs are always hashed, 5-minute expiry, 5 attempts, limited per identifier and per IP, with a 60-second resend cooldown. Adding/changing a phone or email on a profile requires OTP verification (`POST /users/me/identifiers/otp/request|verify`) and uniqueness — never accept identifiers through the plain profile PATCH. There is no public admin signup and no admin demo login: the super admin is the verified `SUPER_ADMIN_EMAIL` account (or `npm run create-admin` bootstrap), and other admins come from super-admin email invites (Admin -> Team).
 - **Payments:** cash on delivery only for now (no gateway, no refunds). If a gateway is added later, verify its signatures and make webhooks idempotent (track processedEventIds).
 - **Tests** are required for: price calculation, coupon rules, order state transitions, payment webhook, auth and role middleware.
 - **Mongoose changes:** update Section 6 first. Never make destructive changes to existing data without a one-off migration script and the owner's OK.
@@ -668,6 +683,7 @@ files, how to run, bugs, NEXT STEP).
 | 15 Oct 2026 | India-first: INR, UPI, GST, FSSAI. | Assumed |
 | 18 Oct 2026 | **Maps for the MVP use free Leaflet + OpenStreetMap** (Nominatim for address search, OSM tile server) instead of Google Maps, in the customer location picker. No API key needed. Google Maps can replace it later (Section 3 already lists Leaflet as the free alternative). | Owner (requested Phase 3 with Leaflet/OSM) |
 | 5 Dec 2026 | **Payments removed for now: cash on delivery only.** No payment gateway, no online payments, no refunds. Order statuses PAYMENT_PENDING and PAYMENT_FAILED deleted (orders start at PLACED). The payments collection, payments module and `razorpay` dependency were removed. Orders store `cashToCollect` (= total) and `cashCollectedAt`. | Owner |
+| 8 Dec 2026 | **Everyone is a customer first. Restaurant and rider are capabilities. Admin only via SUPER_ADMIN_EMAIL plus invites, real verified login only.** Stored roles restaurant_owner/rider removed (`npm run migrate-roles` converts legacy users); no role choice or admin option anywhere in login/signup/demo; server ignores client-sent role/admin fields. Super admin = verified `SUPER_ADMIN_EMAIL` (optional phone); the super admin invites other admins by email (7-day, single-use, consumed on real email OTP) and manages them from Admin -> Team. `fixed_otp` sessions cannot use admin APIs or the admin socket room outside plain local development. | Owner (requested redesign) |
 |  |  |  |
 
 

@@ -12,8 +12,9 @@ export async function verifyOtp(payload) {
 }
 
 // One-click demo login (only works when the server has DEMO_MODE=true).
-export async function demoLogin(role) {
-  const { data } = await api.post('/auth/demo-login', { role });
+// persona is 'customer' | 'restaurant-owner' | 'rider' - never an admin.
+export async function demoLogin(persona) {
+  const { data } = await api.post('/auth/demo-login', { persona });
   return data.data;
 }
 

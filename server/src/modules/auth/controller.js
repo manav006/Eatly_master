@@ -1,5 +1,12 @@
 import { asyncHandler } from '../../utils/asyncHandler.js';
-import { requestOtp, verifyOtp, demoLogin, rotateRefresh, revokeRefresh } from './service.js';
+import {
+  requestOtp,
+  verifyOtp,
+  demoLogin,
+  rotateRefresh,
+  revokeRefresh,
+  getAuthMe,
+} from './service.js';
 
 export const requestOtpController = asyncHandler(async (req, res) => {
   const data = await requestOtp(req.body, req.ip);
@@ -12,7 +19,12 @@ export const verifyOtpController = asyncHandler(async (req, res) => {
 });
 
 export const demoLoginController = asyncHandler(async (req, res) => {
-  const data = await demoLogin(req.body.role);
+  const data = await demoLogin(req.body.persona);
+  res.status(200).json({ success: true, data, error: null, meta: null });
+});
+
+export const meController = asyncHandler(async (req, res) => {
+  const data = await getAuthMe(req.user);
   res.status(200).json({ success: true, data, error: null, meta: null });
 });
 

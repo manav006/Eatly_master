@@ -1,8 +1,7 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireAuth } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { orderLimiter } from '../../middleware/rateLimit.js';
-import { ROLES } from '../../config/constants.js';
 import {
   orderParamsSchema,
   quoteSchema,
@@ -23,7 +22,7 @@ import {
 const router = Router();
 
 router.use(authenticate);
-router.use(requireRole(ROLES.CUSTOMER));
+router.use(requireAuth);
 
 router.post('/quote', validate(quoteSchema), postQuote);
 router.post('/', orderLimiter, validate(createOrderSchema), postOrder);

@@ -141,4 +141,18 @@ export const adminPaths = {
       result: 'Users with deleteRequestedAt and a reason. Handle manually (legal retention).',
     }),
   },
+  '/admin/admins': {
+    get: operation('List admins and pending admin invites (read-only team view)', {
+      result: 'Admins with isSuperAdmin flags and unexpired pending invites.',
+    }),
+    post: operation('Invite an admin by email (super admin only; 7-day invite, consumed on real email OTP login)', {
+      body: { email: str }, required: ['email'],
+    }),
+  },
+  '/admin/admins/{userId}': {
+    delete: operation('Remove admin access from a user (super admin only; cannot remove the super admin or yourself)', { path: 'userId' }),
+  },
+  '/admin/admin-invites/{inviteId}': {
+    delete: operation('Cancel a pending admin invite (super admin only)', { path: 'inviteId' }),
+  },
 };

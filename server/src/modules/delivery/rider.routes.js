@@ -1,8 +1,7 @@
 import { Router } from 'express';
-import { authenticate, requireRole } from '../../middleware/auth.js';
+import { authenticate, requireRider } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { locationLimiter } from '../../middleware/rateLimit.js';
-import { ROLES } from '../../config/constants.js';
 import {
   registerRiderSchema,
   kycSchema,
@@ -38,7 +37,7 @@ router.post('/register', authenticate, validate(registerRiderSchema), postRegist
 // a customer reach the registration wizard before their role is upgraded.
 router.get('/me', authenticate, getMe);
 
-router.use(authenticate, requireRole(ROLES.RIDER));
+router.use(authenticate, requireRider);
 
 router.post('/kyc', validate(kycSchema), postKyc);
 router.patch('/status', validate(riderStatusSchema), patchStatus);

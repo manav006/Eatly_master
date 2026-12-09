@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { demoLogin, fetchPublicConfig, requestOtp, verifyOtp } from '../api/auth.js';
-import { acceptTerms, updateMe } from '../api/users.js';
+import { acceptTerms, updateMe, getMe } from '../api/users.js';
 import { useAuthStore } from '../store/authStore.js';
-import { areaPathForRole, TERMS_VERSION } from '../lib/constants.js';
+import { TERMS_VERSION } from '../lib/constants.js';
+import {
+  AREA_PATHS,
+  canAccessPath,
+  hasExtraArea,
+  rememberedAreaFor,
+} from '../lib/areas.js';
 import { apiErrorMessage } from '../lib/apiError.js';
 
 const RESEND_SECONDS = 60;
@@ -66,14 +72,20 @@ export default function LoginPage() {
     return () => clearTimeout(timer);
   }, [step, resendIn]);
 
-  function goNext(role) {
-    const home = areaPathForRole(role);
-    const canUseFrom =
-      from &&
-      (from === home ||
-        (home !== '/' && from.startsWith(home)) ||
-        (home === '/' && from.startsWith('/')));
-    navigate(canUseFrom ? from : home, { replace: true });
+  // Everyone is a customer first - there is no role choice at login.
+  // Routing after login comes from capabilities: a remembered choice on
+  // this device wins, then a valid return URL, then the "Where to?"
+  // chooser for accounts with extra areas, else the customer home.
+  function destinationFor(user) {
+    const remembered = rememberedAreaFor(user);
+    if (remembered && AREA_PATHS[remembered]) return AREA_PATHS[remembered];
+    if (from && canAccessPath(from, user)) return from;
+    if (hasExtraArea(user)) return '/where';
+    return '/';
+  }
+
+  function goNext(user) {
+    navigate(destinationFor(user), { replace: true });
   }
 
   // First login must accept the Terms and Privacy Policy before continuing.
@@ -82,7 +94,25 @@ export default function LoginPage() {
       setStep('terms');
       return;
     }
-    goNext(user.role);
+    goNext(user);
+  }
+
+  // Store the session, refresh capabilities from /users/me, then route.
+  async function finishLogin(data) {
+    setSession(data);
+    let user = data.user;
+    try {
+      const me = await getMe();
+      setUser(me);
+      user = me;
+    } catch {
+      // Fall back to the capabilities already returned by the login call.
+    }
+    if (data.isNewUser && !user.name) {
+      setStep('name');
+      return;
+    }
+    proceed(user);
   }
 
   async function sendCode() {
@@ -123,12 +153,7 @@ export default function LoginPage() {
         ...(isEmail ? { email } : { phone }),
         otp,
       });
-      setSession(data);
-      if (data.isNewUser && !data.user.name) {
-        setStep('name');
-      } else {
-        proceed(data.user);
-      }
+      await finishLogin(data);
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
@@ -137,13 +162,12 @@ export default function LoginPage() {
   }
 
   // One-click demo login (DEMO_MODE servers only, seeded demo accounts).
-  async function handleDemoLogin(role) {
+  async function handleDemoLogin(persona) {
     setError('');
-    setDemoBusy(role);
+    setDemoBusy(persona);
     try {
-      const data = await demoLogin(role);
-      setSession(data);
-      proceed(data.user);
+      const data = await demoLogin(persona);
+      await finishLogin(data);
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
@@ -174,7 +198,7 @@ export default function LoginPage() {
     try {
       const user = await acceptTerms(TERMS_VERSION);
       setUser(user);
-      goNext(user.role);
+      goNext(user);
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
@@ -275,29 +299,34 @@ export default function LoginPage() {
               {loading ? 'Sending...' : isEmail ? 'Email me a code' : 'Send OTP'}
             </button>
             {demoMode && (
-              <div className="rounded-lg border border-dashed border-gray-300 p-3">
-                <p className="mb-2 text-sm font-medium text-gray-700">
-                  Just looking around? One-click demo login:
+              <details className="rounded-lg border border-dashed border-ink-200 p-3">
+                <summary className="cursor-pointer text-sm font-semibold text-ink-700">
+                  Try a demo account
+                </summary>
+                <p className="mb-2 mt-2 text-sm text-ink-500">
+                  One-click login with a seeded demo account:
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     ['customer', 'Demo customer'],
-                    ['restaurant_owner', 'Demo restaurant'],
+                    ['restaurant-owner', 'Demo restaurant'],
                     ['rider', 'Demo rider'],
-                    ['admin', 'Demo admin'],
-                  ].map(([role, label]) => (
+                  ].map(([persona, label]) => (
                     <button
-                      key={role}
+                      key={persona}
                       type="button"
                       disabled={Boolean(demoBusy)}
-                      onClick={() => handleDemoLogin(role)}
+                      onClick={() => handleDemoLogin(persona)}
                       className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
                     >
-                      {demoBusy === role ? 'Logging in...' : label}
+                      {demoBusy === persona ? 'Logging in...' : label}
                     </button>
                   ))}
                 </div>
-              </div>
+                <p className="mt-2 text-xs text-ink-400">
+                  Full list of demo accounts on the <a href="/demo" className="font-semibold text-brand-600 underline">demo page</a>.
+                </p>
+              </details>
             )}
           </form>
         )}

@@ -19,6 +19,11 @@ import RestaurantReviews from './areas/restaurant/RestaurantReviews.jsx';
 import AdminLayout from './areas/admin/AdminLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import DemoPage from './pages/DemoPage.jsx';
+import PartnerLanding from './pages/PartnerLanding.jsx';
+import WhereToPage from './pages/WhereToPage.jsx';
+import PartnerShell from './areas/restaurant/PartnerShell.jsx';
+import RideLanding from './pages/RideLanding.jsx';
+import RiderShell from './areas/rider/RiderShell.jsx';
 import LegalPage from './areas/legal/LegalPage.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import NotFound from './components/NotFound.jsx';
@@ -40,6 +45,7 @@ const AdminPayoutDetail = lazy(() => import('./areas/admin/AdminPayoutDetail.jsx
 const AdminReports = lazy(() => import('./areas/admin/AdminReports.jsx'));
 const AdminSettings = lazy(() => import('./areas/admin/AdminSettings.jsx'));
 const AdminAuditLogs = lazy(() => import('./areas/admin/AdminAuditLogs.jsx'));
+const AdminTeam = lazy(() => import('./areas/admin/AdminTeam.jsx'));
 const AdminReviews = lazy(() => import('./areas/admin/AdminReviews.jsx'));
 const RestaurantReview = lazy(() => import('./areas/admin/RestaurantReview.jsx'));
 const RiderReview = lazy(() => import('./areas/admin/RiderReview.jsx'));
@@ -53,6 +59,26 @@ export default function AppRoutes() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/demo" element={<DemoPage />} />
+      <Route path="/partner" element={<PartnerLanding />} />
+      <Route
+        path="/where"
+        element={
+          <ProtectedRoute area="profile">
+            <WhereToPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/ride" element={<RideLanding />} />
+      <Route
+        path="/partner/register"
+        element={
+          <ProtectedRoute area="restaurant">
+            <PartnerShell>
+              <RestaurantHome />
+            </PartnerShell>
+          </ProtectedRoute>
+        }
+      />
 
       {/* Public legal and information pages (linked from the footer and profile). */}
       <Route path="/legal/privacy" element={<LegalPage kind="privacy" />} />
@@ -162,7 +188,9 @@ export default function AppRoutes() {
         path="/restaurant/reviews"
         element={
           <ProtectedRoute area="restaurant">
-            <RestaurantReviews />
+            <PartnerShell>
+              <RestaurantReviews />
+            </PartnerShell>
           </ProtectedRoute>
         }
       />
@@ -170,7 +198,9 @@ export default function AppRoutes() {
         path="/restaurant/notifications"
         element={
           <ProtectedRoute area="restaurant">
-            <NotificationsPage />
+            <PartnerShell>
+              <NotificationsPage />
+            </PartnerShell>
           </ProtectedRoute>
         }
       />
@@ -178,7 +208,9 @@ export default function AppRoutes() {
         path="/restaurant/register"
         element={
           <ProtectedRoute area="restaurant">
-            <RestaurantHome />
+            <PartnerShell>
+              <RestaurantHome />
+            </PartnerShell>
           </ProtectedRoute>
         }
       />
@@ -186,7 +218,9 @@ export default function AppRoutes() {
         path="/restaurant/*"
         element={
           <ProtectedRoute area="restaurant">
-            <RestaurantHome />
+            <PartnerShell>
+              <RestaurantHome />
+            </PartnerShell>
           </ProtectedRoute>
         }
       />
@@ -194,7 +228,21 @@ export default function AppRoutes() {
         path="/rider/notifications"
         element={
           <ProtectedRoute area="rider">
-            <NotificationsPage />
+            <RiderShell>
+              <NotificationsPage />
+            </RiderShell>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/ride/register"
+        element={
+          <ProtectedRoute area="rider">
+            <RiderShell>
+              <Suspense fallback={<PageFallback />}>
+                <RiderHome />
+              </Suspense>
+            </RiderShell>
           </ProtectedRoute>
         }
       />
@@ -202,9 +250,11 @@ export default function AppRoutes() {
         path="/rider/register"
         element={
           <ProtectedRoute area="rider">
-            <Suspense fallback={<PageFallback />}>
-              <RiderHome />
-            </Suspense>
+            <RiderShell>
+              <Suspense fallback={<PageFallback />}>
+                <RiderHome />
+              </Suspense>
+            </RiderShell>
           </ProtectedRoute>
         }
       />
@@ -212,9 +262,11 @@ export default function AppRoutes() {
         path="/rider/*"
         element={
           <ProtectedRoute area="rider">
-            <Suspense fallback={<PageFallback />}>
-              <RiderHome />
-            </Suspense>
+            <RiderShell>
+              <Suspense fallback={<PageFallback />}>
+                <RiderHome />
+              </Suspense>
+            </RiderShell>
           </ProtectedRoute>
         }
       />
@@ -246,6 +298,7 @@ export default function AppRoutes() {
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="settings" element={<AdminSettings />} />
         <Route path="audit-logs" element={<AdminAuditLogs />} />
+        <Route path="team" element={<AdminTeam />} />
       </Route>
 
       <Route path="*" element={<NotFound />} />

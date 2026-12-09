@@ -1,4 +1,55 @@
+import { Check, Clock3, X } from 'lucide-react';
 import { STATUS_LABELS } from '../../lib/constants.js';
+
+const STEPS = ['Submitted', 'Under review', 'Approved'];
+
+function StepTracker({ status }) {
+  const current =
+    status === 'approved' ? 2 : status === 'pending' ? 1 : status === 'rejected' ? 1 : 0;
+  return (
+    <ol className="mt-5 flex items-center gap-2" aria-label="Approval progress">
+      {STEPS.map((label, index) => {
+        const done = index < current || status === 'approved';
+        const isCurrent = index === current && status !== 'approved';
+        return (
+          <li key={label} className="flex min-w-0 items-center gap-2">
+            <span
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                status === 'rejected' && isCurrent
+                  ? 'bg-red-600 text-white'
+                  : done
+                    ? 'bg-green-600 text-white'
+                    : isCurrent
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-ink-100 text-ink-400'
+              }`}
+              aria-hidden="true"
+            >
+              {status === 'rejected' && isCurrent ? (
+                <X className="h-4 w-4" />
+              ) : done ? (
+                <Check className="h-4 w-4" />
+              ) : isCurrent ? (
+                <Clock3 className="h-4 w-4" />
+              ) : (
+                index + 1
+              )}
+            </span>
+            <span
+              className={`truncate text-sm font-semibold ${
+                isCurrent || done ? 'text-ink-900' : 'text-ink-400'
+              }`}
+              aria-current={isCurrent ? 'step' : undefined}
+            >
+              {label}
+            </span>
+            {index < STEPS.length - 1 && <span className="h-px w-5 bg-ink-200 sm:w-10" aria-hidden="true" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 const TONE = {
   pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -18,6 +69,8 @@ export default function ApprovalStatus({ restaurant, onEdit, onRefresh }) {
         <span className={`mt-3 inline-block rounded-full border px-3 py-1 text-sm font-semibold ${TONE[status]}`}>
           {STATUS_LABELS[status] || status}
         </span>
+
+        <StepTracker status={status} />
 
         {status === 'pending' && (
           <p className="mt-4 text-gray-600">

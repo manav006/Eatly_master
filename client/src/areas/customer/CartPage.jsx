@@ -5,7 +5,11 @@ import { updateCartItem, removeCartItem } from '../../api/cart.js';
 import { useCart } from '../../lib/cartHooks.js';
 import { apiErrorMessage } from '../../lib/apiError.js';
 import { formatPaise } from '../../lib/format.js';
-import VegSymbol from '../../components/VegSymbol.jsx';
+import VegIcon from '../../components/ui/VegIcon.jsx';
+import Card from '../../components/ui/Card.jsx';
+import PageHeader from '../../components/ui/PageHeader.jsx';
+import Button from '../../components/ui/Button.jsx';
+import CheckoutStepper from '../../components/CheckoutStepper.jsx';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
 
@@ -79,10 +83,15 @@ export default function CartPage() {
   const hasUnavailable = cart.unavailable?.length > 0;
 
   return (
-    <div className="px-4 py-4 pb-32">
-      <h1 className="text-lg font-bold">Your cart</h1>
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 pb-32 lg:pb-10">
+      <PageHeader title="Your cart" />
+      <div className="mt-4">
+        <CheckoutStepper active={0} />
+      </div>
 
-      <div className="mt-2 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2.5">
+      <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0">
+      <div className="flex items-center justify-between rounded-card border border-ink-100 bg-white px-4 py-3 shadow-card">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{cart.restaurant?.name}</p>
           {!cart.restaurant?.isOpen ? (
@@ -132,7 +141,7 @@ export default function CartPage() {
               removeMutation.variables === line.id);
           return (
             <li key={line.id} className="flex items-start gap-3 p-3">
-              <VegSymbol isVeg={line.menuItem.isVeg} />
+              <VegIcon veg={line.menuItem.isVeg} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">{line.menuItem.name}</p>
                 {line.variant ? (
@@ -187,24 +196,37 @@ export default function CartPage() {
         })}
       </ul>
 
-      <div className="mt-3 rounded-xl border border-gray-200 bg-white p-4">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-gray-600">Item total</span>
-          <span className="font-bold">{formatPaise(cart.subtotal)}</span>
         </div>
-        <p className="mt-2 text-xs text-gray-400">
-          Taxes, delivery fee and other charges are calculated at checkout.
-        </p>
+
+        <aside className="space-y-3 lg:sticky lg:top-24">
+          <Card className="p-4">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ink-600">Item total</span>
+              <span className="font-bold">{formatPaise(cart.subtotal)}</span>
+            </div>
+            <p className="mt-2 text-xs text-ink-400">
+              Taxes, delivery fee and other charges are calculated at checkout.
+            </p>
+            <Button
+              size="lg"
+              className="mt-4 hidden w-full lg:inline-flex"
+              disabled={minGap > 0 || hasUnavailable || !cart.restaurant?.isOpen}
+              onClick={() => navigate('/checkout')}
+            >
+              Proceed to checkout
+            </Button>
+          </Card>
+
+          {minGap > 0 ? (
+            <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Add <span className="font-bold">{formatPaise(minGap)}</span> more to reach the minimum
+              order of {formatPaise(minOrder)}.
+            </div>
+          ) : null}
+        </aside>
       </div>
 
-      {minGap > 0 ? (
-        <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          Add <span className="font-bold">{formatPaise(minGap)}</span> more to reach the minimum
-          order of {formatPaise(minOrder)}.
-        </div>
-      ) : null}
-
-      <div className="fixed inset-x-0 bottom-14 z-40 px-4">
+      <div className="fixed inset-x-0 bottom-20 z-40 px-4 lg:hidden">
         <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 rounded-xl bg-eatly px-4 py-3 shadow-lg">
           <div className="text-white">
             <p className="text-xs opacity-80">

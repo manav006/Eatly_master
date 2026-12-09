@@ -50,10 +50,11 @@ export default function NotificationsPage() {
     if (!notification.isRead) readMutation.mutate(notification.id);
     const orderId = notification.data?.orderId;
     if (!orderId) return;
-    if (user?.role === 'customer') navigate(`/orders/${orderId}`);
-    else if (user?.role === 'admin') navigate(`/admin/orders/${orderId}`);
-    else if (user?.role === 'rider') navigate('/rider');
-    else navigate('/restaurant/orders');
+    // Areas follow capabilities/current page, not a stored role.
+    if (user?.capabilities?.isAdmin || user?.role === 'admin') navigate(`/admin/orders/${orderId}`);
+    else if (window.location.pathname.startsWith('/restaurant')) navigate('/restaurant/orders');
+    else if (window.location.pathname.startsWith('/rider')) navigate('/rider');
+    else navigate(`/orders/${orderId}`);
   }
 
   const items = notificationsQuery.data?.items || [];

@@ -78,8 +78,12 @@ export default function RestaurantDashboard({ restaurant, onRefresh }) {
         <span className="text-2xl">→</span>
       </Link>
 
-      <MenuManager />
-      <HoursEditor initialHours={restaurant.hours} />
+      <section id="menu" className="scroll-mt-24">
+        <MenuManager />
+      </section>
+      <section id="timings" className="scroll-mt-24">
+        <HoursEditor initialHours={restaurant.hours} />
+      </section>
     </div>
   );
 }

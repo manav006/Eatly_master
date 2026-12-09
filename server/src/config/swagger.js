@@ -46,7 +46,7 @@ export const swaggerDocument = {
     {
       name: 'Restaurant orders',
       description:
-        'Restaurant order queue (restaurant_owner / restaurant_staff, own restaurant only): list, accept, reject, prepare, ready',
+        'Restaurant order queue (restaurant owners only, own restaurant only): list, accept, reject, prepare, ready',
     },
     {
       name: 'Realtime',
@@ -104,7 +104,31 @@ export const swaggerDocument = {
           phone: { type: 'string', example: '+919000000002' },
           name: { type: 'string' },
           email: { type: 'string' },
-          role: { type: 'string', enum: ['customer', 'restaurant_owner', 'restaurant_staff', 'rider', 'admin'] },
+          role: { type: 'string', enum: ['customer', 'admin'], description: 'Platform role only; restaurant/rider are capabilities below' },
+          isSuperAdmin: { type: 'boolean' },
+          capabilities: {
+            type: 'object',
+            description: 'Derived fresh on every response',
+            properties: {
+              isAdmin: { type: 'boolean' },
+              isSuperAdmin: { type: 'boolean' },
+              restaurant: {
+                type: 'object',
+                nullable: true,
+                properties: {
+                  id: { type: 'string' },
+                  name: { type: 'string' },
+                  status: { type: 'string', enum: ['pending', 'approved', 'rejected', 'suspended'] },
+                },
+              },
+              rider: {
+                type: 'object',
+                nullable: true,
+                properties: { status: { type: 'string', enum: ['pending', 'approved', 'rejected', 'blocked'] } },
+              },
+            },
+          },
+          areas: { type: 'array', items: { type: 'string', enum: ['customer', 'restaurant', 'rider', 'admin'] } },
           avatarUrl: { type: 'string' },
           isActive: { type: 'boolean' },
           fcmTokens: { type: 'array', items: { type: 'string' } },
@@ -590,11 +614,12 @@ export const swaggerDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['role'],
+                required: ['persona'],
                 properties: {
-                  role: {
+                  persona: {
                     type: 'string',
-                    enum: ['customer', 'restaurant_owner', 'rider', 'admin'],
+                    enum: ['customer', 'restaurant-owner', 'rider'],
+                    description: 'Seeded plain-customer demo accounts; never an admin',
                   },
                 },
               },
@@ -605,6 +630,14 @@ export const swaggerDocument = {
           200: { description: 'Access and refresh tokens for the demo account' },
           404: { description: 'Demo mode is off, or the demo account was not seeded' },
         },
+      },
+    },
+    '/auth/me': {
+      get: {
+        tags: ['Auth'],
+        summary: 'Get the signed-in user with freshly derived capabilities',
+        security: bearer,
+        responses: { 200: { description: 'User with capabilities and areas' }, 401: { description: 'Not authenticated' } },
       },
     },
     '/auth/refresh': {
@@ -811,7 +844,7 @@ export const swaggerDocument = {
     '/restaurant-portal/register': {
       post: {
         tags: ['Restaurant portal'],
-        summary: 'Register a restaurant (status pending) and become a restaurant_owner',
+        summary: 'Register a restaurant (status pending) for the signed-in account (role unchanged)',
         security: bearer,
         requestBody: {
           required: true,

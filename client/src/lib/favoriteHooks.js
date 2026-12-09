@@ -9,7 +9,7 @@ export function useFavoriteIds() {
   return useQuery({
     queryKey: ['favorite-ids'],
     queryFn: async () => (await fetchFavorites()).map((restaurant) => String(restaurant.id)),
-    enabled: user?.role === 'customer',
+    enabled: Boolean(user),
     retry: false,
     staleTime: 60 * 1000,
   });

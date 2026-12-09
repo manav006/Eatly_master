@@ -44,6 +44,27 @@ export async function unblockUser(userId) {
   return data(res);
 }
 
+// ---- Admin team (super admin manages; everyone lists read-only) ----
+export async function getAdminTeam() {
+  const res = await api.get('/admin/admins');
+  return data(res);
+}
+
+export async function inviteAdmin(email) {
+  const res = await api.post('/admin/admins', { email });
+  return data(res);
+}
+
+export async function removeAdmin(userId) {
+  const res = await api.delete(`/admin/admins/${userId}`);
+  return data(res);
+}
+
+export async function cancelAdminInvite(inviteId) {
+  const res = await api.delete(`/admin/admin-invites/${inviteId}`);
+  return data(res);
+}
+
 // ---- Settings ----
 export async function getSettings() {
   const res = await api.get('/admin/settings');

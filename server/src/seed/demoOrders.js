@@ -290,7 +290,7 @@ async function run() {
 
   console.log(`[demo-orders] Created ${ORDER_COUNT} demo orders (${createdDelivered.length} delivered with riders, ${reviewCount} reviews).`);
   console.log('[demo-orders] Riders:', riders.map((rider) => rider.user?.phone).join(', '));
-  console.log('[demo-orders] Log in as the admin to see them:', admin?.phone || '(run npm run seed)');
+  console.log('[demo-orders] Log in as an admin (SUPER_ADMIN_EMAIL account) to see them:', admin?.email || admin?.phone || '(no admin yet - set SUPER_ADMIN_EMAIL and log in by email)');
   console.log('[demo-orders] OTP in development is 123456.');
 
   await mongoose.disconnect();

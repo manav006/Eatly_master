@@ -2,8 +2,12 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 
-export function signAccessToken(user) {
-  return jwt.sign({ sub: String(user._id), role: user.role }, env.jwtSecret, {
+// Access tokens carry only the user id and how the session was authenticated
+// (fixed_otp | sms_otp | email_otp). Role/capabilities are always loaded
+// fresh from the database by authenticate, never trusted from the token.
+export function signAccessToken(user, { authMethod = 'fixed_otp' } = {}) {
+  const userId = typeof user === 'string' ? user : user._id || user.id || user.sub;
+  return jwt.sign({ sub: String(userId), authMethod }, env.jwtSecret, {
     expiresIn: env.accessTokenTtl,
   });
 }

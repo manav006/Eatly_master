@@ -5,6 +5,9 @@ import {
   currentPhoneOtpMode,
   currentEmailOtpMode,
   fixedOtpValue,
+  currentSuperAdminEmail,
+  currentSuperAdminPhone,
+  adminAuthAcceptable,
 } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { generateOtp, hashOtp, otpMatches } from '../../utils/otp.js';
@@ -16,6 +19,8 @@ import {
 } from '../../utils/token.js';
 import { Otp, OtpRequest, RefreshToken } from './model.js';
 import { User } from '../users/model.js';
+import { publicUser } from '../users/service.js';
+import { AdminInvite } from '../admin/team.model.js';
 import { sendOtpSms } from './sms.service.js';
 import { sendOtpEmail } from '../../services/mail.service.js';
 
@@ -186,9 +191,56 @@ export async function requestOtp(input, ip = '') {
   };
 }
 
+export function authMethodForChannel(channel) {
+  if (channel === 'email') return 'email_otp';
+  if (channel === 'sms') return 'sms_otp';
+  return 'fixed_otp';
+}
+
+// Server-side admin grants, applied only after a successful OTP verification
+// whose authMethod is acceptable for admin sessions: the configured super
+// admin identity, or a pending email invite (consumed exactly once).
+async function applyAdminAccess(user, { kind, value, channel }) {
+  const authMethod = authMethodForChannel(channel);
+  if (!adminAuthAcceptable(authMethod)) return;
+
+  const superEmail = currentSuperAdminEmail();
+  const superPhone = currentSuperAdminPhone();
+  let changed = false;
+
+  if (kind === 'email' && superEmail && value.toLowerCase() === superEmail) {
+    if (user.role !== 'admin' || !user.isSuperAdmin) {
+      user.role = 'admin';
+      user.isSuperAdmin = true;
+      changed = true;
+    }
+  } else if (kind === 'phone' && superPhone && value === superPhone) {
+    if (user.role !== 'admin' || !user.isSuperAdmin) {
+      user.role = 'admin';
+      user.isSuperAdmin = true;
+      changed = true;
+    }
+  } else if (kind === 'email') {
+    const invite = await AdminInvite.findOne({
+      email: value.toLowerCase(),
+      usedAt: null,
+      expiresAt: { $gt: new Date() },
+    }).sort({ createdAt: -1 });
+    if (invite && user.role !== 'admin') {
+      user.role = 'admin';
+      invite.usedAt = new Date();
+      await invite.save();
+      changed = true;
+    }
+  }
+
+  if (changed) await user.save();
+}
+
 export async function verifyOtp({ phone, email, otp, name }) {
   const { kind, value, key } = identifierFrom({ phone, email });
-  await checkOtp(key, otp);
+  const record = await checkOtp(key, otp);
+  const authMethod = authMethodForChannel(record.channel);
 
   const find = kind === 'phone' ? { phone: value } : { email: value };
   let user = await User.findOne(find);
@@ -216,8 +268,9 @@ export async function verifyOtp({ phone, email, otp, name }) {
     throw new ApiError(403, 'ACCOUNT_BLOCKED', 'This account has been blocked. Please contact support.');
   }
 
-  const session = await issueSession(user);
-  return { user, isNewUser, ...session };
+  await applyAdminAccess(user, { kind, value, channel: record.channel });
+  const session = await issueSession(user, authMethod);
+  return { user: await publicUser(user), isNewUser, authMethod, ...session };
 }
 
 // --- Add a login identifier to an existing account (profile page) --------
@@ -239,7 +292,7 @@ export async function requestIdentifierOtp(input, ip = '') {
 
 export async function verifyIdentifierOtp(user, input) {
   const { kind, value, key } = identifierFrom(input);
-  await checkOtp(key, input.otp);
+  const record = await checkOtp(key, input.otp);
 
   const taken = await User.exists({ [kind]: value, _id: { $ne: user._id } });
   if (taken) {
@@ -254,24 +307,28 @@ export async function verifyIdentifierOtp(user, input) {
 
   user[kind] = value;
   await user.save();
+  // A verified super-admin/invited identifier grants admin right away too.
+  await applyAdminAccess(user, { kind, value, channel: record.channel });
   return user;
 }
 
 // One-click demo accounts (see seed/seed.js DEMO_USERS). DEMO_MODE only:
 // anyone who can reach a demo deployment can log in as these throwaway
-// accounts, so this must never be enabled with real data.
-export const DEMO_EMAILS = {
+// plain-customer accounts (with restaurant/rider capabilities attached),
+// so this must never be enabled with real data. There is no admin persona.
+export const DEMO_PERSONA_EMAILS = {
   customer: 'customer@demo.eatly.test',
-  restaurant_owner: 'owner@demo.eatly.test',
+  'restaurant-owner': 'owner@demo.eatly.test',
   rider: 'rider@demo.eatly.test',
-  admin: 'admin@demo.eatly.test',
 };
+// Backwards-compatible name for older imports/tests.
+export const DEMO_EMAILS = DEMO_PERSONA_EMAILS;
 
-export async function demoLogin(role) {
+export async function demoLogin(persona) {
   if (!isDemoMode()) {
     throw new ApiError(404, 'DEMO_NOT_ENABLED', 'Demo login is not available on this server.');
   }
-  const email = DEMO_EMAILS[role];
+  const email = DEMO_PERSONA_EMAILS[persona];
   const user = await User.findOne({ email });
   if (!user) {
     throw new ApiError(
@@ -283,17 +340,23 @@ export async function demoLogin(role) {
   if (!user.isActive) {
     throw new ApiError(403, 'ACCOUNT_BLOCKED', 'This account has been blocked. Please contact support.');
   }
-  const session = await issueSession(user);
-  return { user, isNewUser: false, ...session };
+  if (user.role === 'admin') {
+    // Demo login must never create an admin session.
+    throw new ApiError(403, 'DEMO_NOT_ADMIN', 'Demo login cannot be used for admin accounts.');
+  }
+  const authMethod = 'fixed_otp';
+  const session = await issueSession(user, authMethod);
+  return { user: await publicUser(user), isNewUser: false, authMethod, ...session };
 }
 
-async function issueSession(user, device = 'web') {
-  const accessToken = signAccessToken(user);
+async function issueSession(user, authMethod = 'fixed_otp', device = 'web') {
+  const accessToken = signAccessToken(user, { authMethod });
   const refreshToken = generateRefreshToken();
 
   await RefreshToken.create({
     user: user._id,
     tokenHash: hashToken(refreshToken),
+    authMethod,
     device,
     expiresAt: refreshExpiryDate(),
   });
@@ -316,8 +379,13 @@ export async function rotateRefresh(refreshToken) {
   }
 
   await RefreshToken.deleteOne({ _id: record._id });
-  const session = await issueSession(user, record.device);
-  return { user, ...session };
+  const authMethod = record.authMethod || 'fixed_otp';
+  const session = await issueSession(user, authMethod, record.device);
+  return { user: await publicUser(user), authMethod, ...session };
+}
+
+export async function getAuthMe(user) {
+  return publicUser(user);
 }
 
 export async function revokeRefresh(refreshToken) {

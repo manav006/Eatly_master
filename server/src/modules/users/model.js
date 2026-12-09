@@ -25,7 +25,10 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, trim: true },
     email: { type: String, lowercase: true, trim: true },
     name: { type: String, trim: true, default: '' },
+    // Everyone is a customer first. Admin is a server-set platform flag;
+    // restaurant/rider are capabilities derived from their documents.
     role: { type: String, enum: Object.values(ROLES), default: ROLES.CUSTOMER },
+    isSuperAdmin: { type: Boolean, default: false },
     avatarUrl: { type: String, trim: true, default: '' },
     isActive: { type: Boolean, default: true },
     fcmTokens: { type: [String], default: [] },
@@ -44,6 +47,7 @@ userSchema.index({ phone: 1 }, { unique: true, sparse: true });
 userSchema.index({ email: 1 }, { unique: true, sparse: true });
 
 userSchema.pre('validate', function requireContact(next) {
+  if (this.isSuperAdmin) this.role = ROLES.ADMIN;
   if (!this.phone && !this.email) {
     next(new Error('A phone number or an email address is required'));
     return;

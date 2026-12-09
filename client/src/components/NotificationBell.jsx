@@ -1,19 +1,20 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore.js';
 import { fetchUnreadNotificationCount } from '../api/engagement.js';
 import { useSocketEvent } from '../lib/socket.js';
+import { currentAreaForPath } from '../lib/areas.js';
 
 const NOTIFICATIONS_PATH = {
   customer: '/notifications',
-  restaurant_owner: '/restaurant/notifications',
-  restaurant_staff: '/restaurant/notifications',
+  restaurant: '/restaurant/notifications',
   rider: '/rider/notifications',
   admin: '/admin/notifications',
 };
 
 export default function NotificationBell({ className = '' }) {
   const user = useAuthStore((state) => state.user);
+  const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const enabled = Boolean(user);
 
@@ -44,7 +45,7 @@ export default function NotificationBell({ className = '' }) {
 
   return (
     <Link
-      to={NOTIFICATIONS_PATH[user.role] || '/notifications'}
+      to={NOTIFICATIONS_PATH[currentAreaForPath(pathname)] || '/notifications'}
       aria-label={`Notifications${count > 0 ? `, ${count} unread` : ''}`}
       className={`relative flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-lg hover:bg-white/25 ${className}`}
     >
