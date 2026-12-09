@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { fetchRestaurants } from '../../api/discovery.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
-import LocationBar from '../../components/LocationBar.jsx';
 import LocationRequired from '../../components/LocationRequired.jsx';
 import FilterSortBar from '../../components/FilterSortBar.jsx';
 import RestaurantCard from '../../components/RestaurantCard.jsx';
@@ -57,8 +56,6 @@ export default function RestaurantsPage() {
 
   return (
     <div>
-      <LocationBar />
-
       {!location ? (
         <LocationRequired />
       ) : (

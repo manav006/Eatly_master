@@ -1035,6 +1035,69 @@ Bugs / TODO:
 NEXT STEP:
 - Owner: set `SUPER_ADMIN_EMAIL` in `server/.env`, run `npm run migrate-roles`, do the manual walkthrough (real emailed OTP for admin, invite a teammate, remove them), then continue Phase 9 deployment per `docs/DEPLOYMENT.md`.
 
+## Session 22 - 2026-12-09 - opencode / SubQ Savant 1.4
+
+Focused UI cleanup of the customer site and a new account hub at `/profile`. No business logic, API or auth-model change; no deployment; no new dependency.
+
+Done:
+- **One search per page** - `CustomerShell` now renders only the active breakpoint layout: mobile search only on Home (below the location row), desktop navbar search only on browse pages (`/` and `/restaurants*`). The Search tab was removed from the bottom bar (Home, Orders, Cart, Profile). Search results keep their own autofocus input; no other customer page has a global search.
+- **Location once** - the location selector lives only in the Home/restaurants-list header. Removed the hero "Delivering to ..." line and the repeated `LocationBar` from Home, Search and the restaurants list.
+- **Header behaviour** - mobile Home: logo, location, bell, cart (no avatar, no pill). Every other page: back arrow + page title (+ cart only on a restaurant page). Desktop: logo, location/search only on browse pages, cart, bell, avatar. The "Customer" area pill is gone from the customer area (it stays in the restaurant/rider/admin shells).
+- **Avatar menu** - `ProfileMenu` gained a `minimal` variant used by the customer shell: Profile, Orders, Log out only. The partner/rider/admin shells keep "Switch to" and "Work with Eatly".
+- **Home** - the big hero was replaced with a slim promo banner (the home banners carousel when the API returns banners, otherwise a compact friendly banner) with no search and no address. Cuisine tiles are now tinted rounded squares with lucide icons chosen by cuisine keyword (pizza, burger, biryani/rice, north indian, south indian, chinese, desserts, beverages, snacks, chicken, default utensils) and the cuisine name below.
+- **Safe area** - new `.pb-tabbar` and `.above-tabbar` utilities; the shell content has tab-bar + `env(safe-area-inset-bottom)` padding and the Cart/Checkout fixed action bars sit above the tab bar.
+- **Page audit** - removed the now-unused `LocationBar` imports/usages, fixed sticky offsets (`SearchPage` input, restaurant category chips, home filter bar) for the new header heights, and replaced developer-facing error text ("Is the API running on port 5000?") with friendly copy.
+- **Profile hub** (`areas/customer/ProfilePage.jsx` rewritten) - top card with round avatar (initials fallback), camera upload using the existing Cloudinary image endpoint, name and phone/email, and Edit. The edit sheet (bottom sheet on mobile, inline panel on desktop) has Name plus Login details: phone and email with a Verified badge and Change/Add opening the existing OTP flow inline. The raw Avatar URL field, the "Account: Customer" row and the "Switch to customer view" link are removed. Menu rows: My orders, Favourites, Saved addresses, Notifications (unread badge), Help and support, and Legal links. "Work with Eatly" renders capability cards from `/users/me`: restaurant dashboard with name + status + Open (or Partner with Eatly), rider dashboard with status + Open (or Ride with Eatly), and Admin panel for admins. Bottom: Log out with a confirmation dialog and an app version line, plus the existing account-deletion request. Desktop uses a two-column layout (account menu left, selected section right). Loading skeletons, an error state with retry, and toasts for photo/save/invite-style actions.
+
+Files:
+- Client: `components/CustomerShell.jsx`, `components/BottomNav.jsx`, `components/ProfileMenu.jsx`, `areas/customer/{CustomerHome,SearchPage,RestaurantsPage,ProfilePage,RestaurantPage,CartPage,CheckoutPage}.jsx`, `index.css`.
+- Docs: `docs/EATLY_MASTER_REFERENCE.md` (Section 11 layout notes), `docs/PROGRESS.md`.
+
+Verification:
+- `npm run build` (client) passes.
+- `npm test` (server): **215 tests passing, 18 suites** (one full run hit the known delivery socket-event timeout flake; `delivery.test.js` passes alone and the full rerun is green).
+- Headless Microsoft Edge (CDP) at **390 px and 1280 px**: exactly one search field on Home, no search on Profile/Orders, no "Delivering to" repeat, no Customer pill, bottom tabs Home/Orders/Cart/Profile, 76 px safe-area bottom padding, no horizontal scroll, the desktop avatar menu contains only Profile/Orders/Log out, the Profile page has no Avatar URL field or old account/switch rows and shows the Work with Eatly options, and an owner sees the restaurant dashboard card with name/status/Open. **25/25 checks passed.**
+
+How to run:
+```
+cd server && npm run dev
+cd client && npm run dev        # http://localhost:5173
+
+# checks
+cd client && npm run build
+cd server && npm test
+```
+No new env vars, no migrations.
+
+Bugs / TODO:
+- The delivery socket-event test can time out under a full parallel-ish suite run; it passes in isolation and on rerun (pre-existing flake, no server code changed here).
+- Cuisine icon coverage is keyword-based; an unknown cuisine falls back to the utensils icon.
+
+NEXT STEP:
+- Owner: walk through the customer site at phone and desktop widths (Home, Search, Profile edit + OTP, Work with Eatly cards) and confirm the visuals. Then continue Phase 9 deployment.
+
+## Session 23 - 2026-12-09 - opencode / SubQ Savant 1.4
+
+Fixed the intermittent `delivery.test.js` socket failure seen in a full `npm test` run ("Timed out waiting for order:rider-location").
+
+Done:
+- Root cause: `realtime/socket.js` registered the `rider:location` listener inside an async `RiderProfile.exists()` callback, so a location ping sent immediately after connecting could be dropped before the listener existed. The test also emitted `order:join` without waiting for its server-side database lookup.
+- `server/src/realtime/socket.js` - the handler is registered synchronously for every account and the rider-profile check runs inside the handler, so the first ping after connecting is never lost (the profile is still required).
+- `server/tests/delivery.test.js` - waits for the customer's `order:join` acknowledgement before emitting the rider location; the stranger still attempts the join (the server refuses it) and asserts they receive nothing.
+
+Verification:
+- `npm test -- delivery.test.js` passed 3 times in a row.
+- Full suite: **215 tests passing, 18 suites**.
+
+How to run:
+```
+cd server
+npm test
+```
+
+NEXT STEP:
+- Nothing pending on this fix. Continue the customer-site walkthrough / Phase 9 deployment.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -1061,3 +1124,5 @@ NEXT STEP:
 | 19 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Dual login: OTP_CHANNEL replaced by PHONE_OTP_MODE + EMAIL_OTP_MODE (tabs per enabled mode, safe /config, DEMO_OTP/DEMO_DB_NAME prod guard, clear error on leftover OTP_CHANNEL); OTP-verified add phone/email endpoints + profile cards (removed identifiers from plain PATCH); partner entry points on landing/header/profile with /restaurant/register + /rider/register (rider guard fixed), pending-approval guidance, role redirects kept; /demo page + README + seed demo-account tables. 10 new tests; full suite 190 passing, client builds. No new dependency. | Update local .env (remove OTP_CHANNEL), verify real SMTP, then deploy |
 | 20 | 8 Dec 2026 | opencode / Tinsel Alpha Free | Full UI/UX redesign (Steps 0-5): design tokens + components/ui (lucide-react only new dep); customer shell/home/restaurant/cart/checkout rebuilt with partner links only in footer/profile menu; /partner + PartnerShell dashboard and /ride + RiderShell standalone areas; account areas from /users/me + requireCustomerArea guard so riders/owners can also order; admin recoloured by tokens; headless-Edge CDP checks at 390/1280 (no overflow/console errors). 193 tests passing, client builds. | Owner browser walkthrough, then Phase 9 deployment |
 | 21 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Customer-first auth redesign (server + client): only customer/admin roles stored, restaurant/rider as derived capabilities, tokens carry userId + authMethod, capability guards replace requireRole, SUPER_ADMIN_EMAIL bootstrap + audited admin invites/Team page, demo login has no admin persona, sockets join capability-based rooms, no role choice anywhere in the client, `Where to?` chooser + area pill + profile "Switch to". `npm run migrate-roles`; 215 tests passing (18 suites), client builds, 24/24 headless-Edge checks at 390/1280 (fixed an AdminTeam crash). | Owner: set SUPER_ADMIN_EMAIL, run migrate-roles, manual walkthrough, then deploy |
+| 22 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Customer UI cleanup + profile account hub: one search per page (mobile Home only, desktop navbar browse-only), Search tab removed from the bottom bar, location only in the Home/restaurants header, simple back/title headers elsewhere, Customer pill removed from the customer area, desktop avatar menu reduced to Profile/Orders/Log out, slim promo banner (banner carousel or compact), cuisine tiles with lucide icons, safe-area/tab-bar padding utilities, sticky offset and dev-text fixes. `/profile` rebuilt: avatar camera upload, edit sheet with OTP-verified phone/email, menu list with unread badge, Work with Eatly capability cards, legal links, logout confirmation + version, desktop two-column. Client builds; 215 server tests; 25/25 headless-Edge checks at 390/1280. | Owner visual walkthrough, then Phase 9 deployment |
+| 23 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed the intermittent delivery socket test: the `rider:location` listener was registered inside an async profile lookup (first ping could be lost) and the test did not wait for `order:join`; the handler is now registered synchronously with the profile check inside, and the test awaits the join ack. delivery.test.js green 3x in a row; full suite 215 tests. | Continue customer walkthrough / deployment |

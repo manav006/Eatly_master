@@ -1,12 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Clock, MapPin, RotateCcw, Search } from 'lucide-react';
+import {
+  CakeSlice,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Cookie,
+  CupSoda,
+  Drumstick,
+  Hamburger,
+  Pizza,
+  RotateCcw,
+  Salad,
+  Soup,
+  Utensils,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { fetchHome, fetchRestaurants } from '../../api/discovery.js';
 import { fetchOrders } from '../../api/cart.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import { useAuthStore } from '../../store/authStore.js';
-import LocationBar from '../../components/LocationBar.jsx';
 import LocationRequired from '../../components/LocationRequired.jsx';
 import RestaurantCard from '../../components/RestaurantCard.jsx';
 import { EmptyState, ErrorState } from '../../components/States.jsx';
@@ -16,6 +30,42 @@ import { SkeletonCard } from '../../components/ui/Skeleton.jsx';
 import { cn } from '../../lib/cn.js';
 
 const PAGE_SIZE = 12;
+
+// Cuisine keyword -> lucide icon for the "What's on your mind?" tiles.
+const CUISINE_ICON_RULES = [
+  [/pizza/, Pizza],
+  [/burger|hamburger/, Hamburger],
+  [/biryani|rice|pulao/, Utensils],
+  [/north indian|mughlai|punjabi|thali|gujarati/, UtensilsCrossed],
+  [/south indian|dosa|idli|udupi/, Salad],
+  [/chinese|noodle|asian|manchurian/, Soup],
+  [/dessert|sweet|ice ?cream|bakery|cake/, CakeSlice],
+  [/beverage|drink|coffee|tea|juice|shake/, CupSoda],
+  [/snack|street|chaat|samosa|fast food/, Cookie],
+  [/chicken|kebab|non.?veg|bbq|grill/, Drumstick],
+];
+
+function CuisineIcon({ name }) {
+  const key = String(name || '').toLowerCase();
+  const match = CUISINE_ICON_RULES.find(([pattern]) => pattern.test(key));
+  const Icon = match ? match[1] : Utensils;
+  return <Icon className="h-7 w-7" aria-hidden="true" />;
+}
+
+function HomePromo({ banners }) {
+  if (banners?.length) return <BannerCarousel banners={banners} />;
+  return (
+    <section className="flex items-center gap-3 rounded-card bg-gradient-to-r from-brand-600 to-brand-400 px-5 py-4 text-white shadow-card">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/20">
+        <UtensilsCrossed className="h-6 w-6" aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-extrabold sm:text-base">Good food from near you</p>
+        <p className="text-xs text-white/85 sm:text-sm">Order from neighbourhood restaurants · Cash on delivery</p>
+      </div>
+    </section>
+  );
+}
 
 function HorizontalRestaurants({ restaurants }) {
   return (
@@ -173,9 +223,7 @@ function FilterChip({ active, onClick, children }) {
 }
 
 export default function CustomerHome() {
-  const navigate = useNavigate();
   const location = useCurrentLocation();
-  const [searchText, setSearchText] = useState('');
   const [vegOnly, setVegOnly] = useState(false);
   const [ratingOnly, setRatingOnly] = useState(false);
   const [sort, setSort] = useState('relevance');
@@ -206,52 +254,13 @@ export default function CustomerHome() {
 
   const restaurants = listQuery.data?.pages.flatMap((page) => page.items) ?? [];
 
-  function submitSearch(event) {
-    event.preventDefault();
-    const q = searchText.trim();
-    navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
-  }
-
-  const hero = (
-    <section className="overflow-hidden rounded-b-[28px] bg-gradient-to-br from-brand-600 via-brand-500 to-brand-400 px-4 pb-8 pt-8 text-white sm:rounded-card sm:mx-4 sm:mt-4 sm:px-8">
-      <p className="text-sm font-semibold uppercase tracking-wide text-white/80">Eatly</p>
-      <h1 className="mt-1 max-w-lg text-3xl font-extrabold leading-tight sm:text-4xl">
-        Good food from near you, delivered fast.
-      </h1>
-      <p className="mt-2 max-w-md text-sm text-white/85">
-        Order from neighbourhood restaurants and pay cash on delivery.
-      </p>
-      <form onSubmit={submitSearch} className="mt-5 flex max-w-xl gap-2" role="search">
-        <label className="relative min-w-0 flex-1">
-          <span className="sr-only">Search restaurants or dishes</span>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400" aria-hidden="true" />
-          <input
-            type="search"
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Search for a dish or restaurant"
-            className="min-h-12 w-full rounded-full bg-white py-3 pl-11 pr-4 text-base text-ink-900 outline-none focus:ring-4 focus:ring-white/40"
-          />
-        </label>
-        <Button type="submit" variant="secondary" size="lg" className="hidden shrink-0 rounded-full sm:inline-flex">
-          Search
-        </Button>
-      </form>
-      <Link to="/location" className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-white/90 hover:text-white">
-        <MapPin className="h-4 w-4" aria-hidden="true" />
-        {location ? `Delivering to ${location.label}` : 'Choose your delivery location'}
-      </Link>
-    </section>
-  );
-
   if (!location) {
     return (
       <div>
-        {hero}
-        <div className="mx-auto max-w-lg px-4">
-          <LocationBar />
-          <LocationRequired />
+        <div className="px-4 pt-4">
+          <HomePromo />
         </div>
+        <LocationRequired />
       </div>
     );
   }
@@ -260,10 +269,8 @@ export default function CustomerHome() {
 
   return (
     <div>
-      {hero}
-
-      <div className="space-y-8 px-4 pt-6">
-        <BannerCarousel banners={homeQuery.data?.banners} />
+      <div className="space-y-8 px-4 pt-4">
+        <HomePromo banners={homeQuery.data?.banners} />
 
         {(homeQuery.data?.cuisineChips?.length ?? 0) > 0 && (
           <section>
@@ -275,8 +282,8 @@ export default function CustomerHome() {
                   to={`/restaurants?cuisine=${encodeURIComponent(chip.name)}`}
                   className="flex w-20 shrink-0 flex-col items-center gap-2"
                 >
-                  <span className="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-brand-100 to-amber-100 text-2xl font-extrabold text-brand-700 shadow-card">
-                    {chip.name.trim().charAt(0).toUpperCase()}
+                  <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 shadow-card">
+                    <CuisineIcon name={chip.name} />
                   </span>
                   <span className="w-full truncate text-center text-xs font-semibold text-ink-700">{chip.name}</span>
                 </Link>
@@ -314,7 +321,7 @@ export default function CustomerHome() {
         <section>
           <h2 className="text-lg font-bold text-ink-900">All restaurants near you</h2>
 
-          <div className="sticky top-16 z-30 -mx-4 mt-3 border-y border-ink-100 bg-[#F7F7F5]/95 px-4 py-2.5 backdrop-blur md:top-[64px]">
+          <div className="mt-3 -mx-4 border-y border-ink-100 bg-[#F7F7F5]/95 px-4 py-2.5 backdrop-blur md:sticky md:top-16 md:z-30">
             <div className="flex flex-wrap items-center gap-2">
               <FilterChip active={vegOnly} onClick={() => setVegOnly((value) => !value)}>
                 Veg only
@@ -352,7 +359,7 @@ export default function CustomerHome() {
           ) : listQuery.isError ? (
             <div className="mt-4">
               <ErrorState
-                message="We could not reach the server. Is the API running on port 5000?"
+                message="We could not load restaurants right now. Please check your connection and try again."
                 onRetry={() => listQuery.refetch()}
               />
             </div>

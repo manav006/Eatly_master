@@ -473,7 +473,7 @@ export default function RestaurantPage() {
       ) : (
         <>
           <div className="px-4 pb-24 pt-2 lg:grid lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-8">
-            <div className="no-scrollbar sticky top-[168px] z-30 -mx-4 flex gap-2 overflow-x-auto border-b border-ink-100 bg-white/95 px-4 py-2 backdrop-blur md:top-16 lg:hidden">
+            <div className="no-scrollbar sticky top-14 z-30 -mx-4 flex gap-2 overflow-x-auto border-b border-ink-100 bg-white/95 px-4 py-2 backdrop-blur md:top-16 lg:hidden">
               {categories.map((category) => (
                 <button
                   key={String(category.id)}

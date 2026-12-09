@@ -37,9 +37,10 @@ function MenuLink({ to, icon: Icon, label, onClick }) {
   );
 }
 
-// Profile dropdown used by every shell: account links, "Switch to" areas the
-// user can actually open, and "Work with Eatly" for areas they do not have.
-export default function ProfileMenu({ align = 'right' }) {
+// Profile dropdown used by every shell. The customer site uses the minimal
+// variant (Profile, Orders, Log out only); the partner, rider and admin
+// shells also get "Switch to" areas and "Work with Eatly" links.
+export default function ProfileMenu({ align = 'right', minimal = false }) {
   const user = useAuthStore((state) => state.user);
   const logout = useLogout();
   const { pathname } = useLocation();
@@ -89,48 +90,56 @@ export default function ProfileMenu({ align = 'right' }) {
 
           <div className="py-1">
             <MenuLink to="/profile" icon={User} label="Profile" onClick={close} />
-            <MenuLink to="/orders" icon={ShoppingBag} label="My orders" onClick={close} />
-            <MenuLink to="/favorites" icon={Heart} label="Favourites" onClick={close} />
-            <MenuLink to="/notifications" icon={Bell} label="Notifications" onClick={close} />
+            <MenuLink to="/orders" icon={ShoppingBag} label="Orders" onClick={close} />
+            {!minimal && (
+              <>
+                <MenuLink to="/favorites" icon={Heart} label="Favourites" onClick={close} />
+                <MenuLink to="/notifications" icon={Bell} label="Notifications" onClick={close} />
+              </>
+            )}
           </div>
 
-          <div className="border-t border-ink-100 py-1">
-            <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-ink-400">Switch to</p>
-            {areas.map((area) => {
-              const Icon = AREA_ICONS[area] || User;
-              const labels = {
-                customer: 'Customer view',
-                rider: 'Rider dashboard',
-                restaurant: 'Restaurant dashboard',
-                admin: 'Admin panel',
-              };
-              return (
-                <Link
-                  key={area}
-                  to={AREA_PATHS[area]}
-                  onClick={close}
-                  className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink-700 hover:bg-brand-50 hover:text-brand-700"
-                >
-                  <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{labels[area]}</span>
-                  {currentArea === area && <Check className="h-4 w-4 text-brand-600" aria-hidden="true" />}
-                </Link>
-              );
-            })}
-          </div>
+          {!minimal && (
+            <>
+              <div className="border-t border-ink-100 py-1">
+                <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-ink-400">Switch to</p>
+                {areas.map((area) => {
+                  const Icon = AREA_ICONS[area] || User;
+                  const labels = {
+                    customer: 'Customer view',
+                    rider: 'Rider dashboard',
+                    restaurant: 'Restaurant dashboard',
+                    admin: 'Admin panel',
+                  };
+                  return (
+                    <Link
+                      key={area}
+                      to={AREA_PATHS[area]}
+                      onClick={close}
+                      className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-ink-700 hover:bg-brand-50 hover:text-brand-700"
+                    >
+                      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                      <span className="flex-1">{labels[area]}</span>
+                      {currentArea === area && <Check className="h-4 w-4 text-brand-600" aria-hidden="true" />}
+                    </Link>
+                  );
+                })}
+              </div>
 
-          {(!areas.includes('restaurant') || !areas.includes('rider')) && (
-            <div className="border-t border-ink-100 py-1">
-              <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-ink-400">
-                Work with Eatly
-              </p>
-              {!areas.includes('restaurant') && (
-                <MenuLink to="/partner" icon={Building2} label="Partner with Eatly" onClick={close} />
+              {(!areas.includes('restaurant') || !areas.includes('rider')) && (
+                <div className="border-t border-ink-100 py-1">
+                  <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-ink-400">
+                    Work with Eatly
+                  </p>
+                  {!areas.includes('restaurant') && (
+                    <MenuLink to="/partner" icon={Building2} label="Partner with Eatly" onClick={close} />
+                  )}
+                  {!areas.includes('rider') && (
+                    <MenuLink to="/ride" icon={Bike} label="Ride with Eatly" onClick={close} />
+                  )}
+                </div>
               )}
-              {!areas.includes('rider') && (
-                <MenuLink to="/ride" icon={Bike} label="Ride with Eatly" onClick={close} />
-              )}
-            </div>
+            </>
           )}
 
           <div className="border-t border-ink-100 pt-1">

@@ -81,53 +81,52 @@ export function initSocket(httpServer) {
 
     // Riders stream their GPS position while on a delivery. The ping is
     // throttled and forwarded only to the customer who owns the order.
-    // Registered only when a rider profile exists for this account.
-    RiderProfile.exists({ user: user._id })
-      .then((hasProfile) => {
-        if (!hasProfile) return;
-        socket.on('rider:location', async (payload) => {
-        const now = Date.now();
-        if (socket.data.lastLocationAt && now - socket.data.lastLocationAt < LOCATION_THROTTLE_MS) {
-          return;
-        }
-        const lat = Number(payload?.lat);
-        const lng = Number(payload?.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-          return;
-        }
-        socket.data.lastLocationAt = now;
+    // Registered synchronously for every account and the rider-profile check
+    // runs inside the handler, so the first ping after connecting is never
+    // lost to an async registration race.
+    socket.on('rider:location', async (payload) => {
+      const now = Date.now();
+      if (socket.data.lastLocationAt && now - socket.data.lastLocationAt < LOCATION_THROTTLE_MS) {
+        return;
+      }
+      const lat = Number(payload?.lat);
+      const lng = Number(payload?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        return;
+      }
+      socket.data.lastLocationAt = now;
 
-        try {
-          await RiderProfile.updateOne(
-            { user: user._id },
-            {
-              $set: {
-                location: { type: 'Point', coordinates: [lng, lat] },
-                lastSeenAt: new Date(now),
-              },
-            }
-          );
+      try {
+        if (!(await RiderProfile.exists({ user: user._id }))) return;
 
-          const delivery = await Delivery.findOne({
-            rider: user._id,
-            status: { $in: ACTIVE_DELIVERY_STATUSES },
-          }).select('order');
-
-          if (delivery && io) {
-            io.to(`order:${delivery.order}`).emit('order:rider-location', {
-              orderId: String(delivery.order),
-              lat,
-              lng,
-              heading: Number(payload?.heading) || 0,
-              at: new Date(now),
-            });
+        await RiderProfile.updateOne(
+          { user: user._id },
+          {
+            $set: {
+              location: { type: 'Point', coordinates: [lng, lat] },
+              lastSeenAt: new Date(now),
+            },
           }
-        } catch {
-          // A bad ping must never crash the socket.
+        );
+
+        const delivery = await Delivery.findOne({
+          rider: user._id,
+          status: { $in: ACTIVE_DELIVERY_STATUSES },
+        }).select('order');
+
+        if (delivery && io) {
+          io.to(`order:${delivery.order}`).emit('order:rider-location', {
+            orderId: String(delivery.order),
+            lat,
+            lng,
+            heading: Number(payload?.heading) || 0,
+            at: new Date(now),
+          });
         }
-        });
-      })
-      .catch(() => {});
+      } catch {
+        // A bad ping must never crash the socket.
+      }
+    });
   });
 
   return io;

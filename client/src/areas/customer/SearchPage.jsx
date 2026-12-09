@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchSearch } from '../../api/discovery.js';
 import { useCurrentLocation } from '../../store/locationStore.js';
 import { useDebouncedValue } from '../../lib/hooks.js';
-import LocationBar from '../../components/LocationBar.jsx';
 import LocationRequired from '../../components/LocationRequired.jsx';
 import VegSymbol from '../../components/VegSymbol.jsx';
 import { LineSkeleton } from '../../components/Skeletons.jsx';
@@ -47,16 +46,13 @@ export default function SearchPage() {
 
   if (!location) {
     return (
-      <div>
-        <LocationBar />
-        <LocationRequired message="Pick your delivery location to search restaurants and dishes near you." />
-      </div>
+      <LocationRequired message="Pick your delivery location to search restaurants and dishes near you." />
     );
   }
 
   return (
     <div>
-      <div className="sticky top-0 z-30 border-b border-gray-100 bg-white px-4 py-3">
+      <div className="sticky top-14 z-30 border-b border-gray-100 bg-white px-4 py-3 md:top-16">
         <input
           type="search"
           autoFocus
@@ -93,7 +89,7 @@ export default function SearchPage() {
             <LineSkeleton className="h-14 w-full" />
           </div>
         ) : query.isError ? (
-          <ErrorState message="Search failed. Is the API running?" onRetry={() => query.refetch()} />
+          <ErrorState message="Search is unavailable right now. Please try again." onRetry={() => query.refetch()} />
         ) : !hasResults ? (
           <EmptyState
             title={`No ${type === 'all' ? 'results' : type} found for "${q}"`}

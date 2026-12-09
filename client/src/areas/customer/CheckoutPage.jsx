@@ -319,7 +319,7 @@ export default function CheckoutPage() {
         </aside>
       </div>
 
-      <div className="fixed inset-x-0 bottom-20 z-40 px-4 lg:hidden">
+      <div className="above-tabbar fixed inset-x-0 z-40 px-4 lg:hidden">
         <button
           onClick={handlePlaceOrder}
           disabled={placeDisabled}

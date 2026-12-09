@@ -1,11 +1,10 @@
 import { NavLink } from 'react-router-dom';
-import { Home, Search, ShoppingBag, ShoppingCart, User } from 'lucide-react';
+import { Home, ShoppingBag, ShoppingCart, User } from 'lucide-react';
 import { useAuthStore } from '../store/authStore.js';
 import { useCart } from '../lib/cartHooks.js';
 
 const TABS = [
   { to: '/', label: 'Home', icon: Home },
-  { to: '/search', label: 'Search', icon: Search },
   { to: '/orders', label: 'Orders', icon: ShoppingBag, needsAuth: true },
   { to: '/cart', label: 'Cart', icon: ShoppingCart, needsAuth: true },
   { to: '/profile', label: 'Profile', icon: User, needsAuth: true },

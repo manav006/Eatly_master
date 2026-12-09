@@ -1,10 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AtSign, ChevronDown, Globe, MapPin, MessageCircle, Search, ShoppingCart, X } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  AtSign,
+  ChevronDown,
+  Globe,
+  MapPin,
+  MessageCircle,
+  Search,
+  ShoppingCart,
+  X,
+} from 'lucide-react';
 import BottomNav from './BottomNav.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import ProfileMenu from './ProfileMenu.jsx';
-import AreaPill from './AreaPill.jsx';
 import Button from './ui/Button.jsx';
 import { useAuthStore } from '../store/authStore.js';
 import { useCurrentLocation } from '../store/locationStore.js';
@@ -22,19 +31,122 @@ function useDemoStrip() {
   return { demoMode, dismissed, dismiss: () => setDismissed(true) };
 }
 
+// Render only the active header layout so a page never contains two search
+// fields or two location links (one hidden per breakpoint).
+function useIsDesktop() {
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches
+  );
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 768px)');
+    const onChange = (event) => setIsDesktop(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  return isDesktop;
+}
+
+// Title for the simple mobile page header (every page except Home).
+export function customerPageTitle(pathname) {
+  if (pathname.startsWith('/search')) return 'Search';
+  if (pathname.startsWith('/cart')) return 'Cart';
+  if (pathname.startsWith('/checkout')) return 'Checkout';
+  if (pathname.startsWith('/orders/placed')) return 'Order placed';
+  if (pathname.endsWith('/invoice')) return 'Invoice';
+  if (pathname.startsWith('/orders/')) return 'Order details';
+  if (pathname.startsWith('/orders')) return 'Orders';
+  if (pathname.startsWith('/profile')) return 'Profile';
+  if (pathname.startsWith('/addresses')) return 'Saved addresses';
+  if (pathname.startsWith('/favorites')) return 'Favourites';
+  if (pathname.startsWith('/notifications')) return 'Notifications';
+  if (pathname.startsWith('/location')) return 'Delivery location';
+  if (pathname.startsWith('/legal/terms')) return 'Terms of use';
+  if (pathname.startsWith('/legal/privacy')) return 'Privacy policy';
+  if (pathname.startsWith('/legal/refunds')) return 'Refund policy';
+  if (pathname.startsWith('/contact')) return 'Contact';
+  if (pathname.startsWith('/how-it-works')) return 'How Eatly works';
+  if (pathname.startsWith('/demo')) return 'Demo accounts';
+  if (pathname.startsWith('/where')) return 'Where to?';
+  if (pathname.startsWith('/restaurants/')) return 'Restaurant';
+  if (pathname.startsWith('/restaurants')) return 'Restaurants';
+  return 'Eatly';
+}
+
+function CartLink({ cartCount }) {
+  return (
+    <Link
+      to="/cart"
+      className="relative flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-ink-100"
+      aria-label={`Cart, ${cartCount} items`}
+    >
+      <ShoppingCart className="h-5 w-5 text-ink-700" aria-hidden="true" />
+      {cartCount > 0 && (
+        <span className="absolute right-0.5 top-0.5 min-w-5 rounded-full bg-brand-500 px-1 text-center text-[10px] font-bold leading-5 text-white">
+          {cartCount > 99 ? '99+' : cartCount}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function LocationLink({ locationLabel, className = '' }) {
+  return (
+    <Link
+      to="/location"
+      className={`flex min-h-11 min-w-0 items-center gap-1.5 rounded-full px-2 text-sm hover:bg-ink-50 ${className}`}
+      aria-label={`Delivery location: ${locationLabel}. Change location`}
+    >
+      <MapPin className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
+      <span className="truncate font-medium text-ink-700">{locationLabel}</span>
+      <ChevronDown className="h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
+    </Link>
+  );
+}
+
+function SearchForm({ value, onChange, onSubmit, className = '' }) {
+  return (
+    <form onSubmit={onSubmit} className={className} role="search">
+      <label className="relative block">
+        <span className="sr-only">Search restaurants and dishes</span>
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400" aria-hidden="true" />
+        <input
+          type="search"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="Search for restaurants or dishes"
+          className="min-h-11 w-full rounded-full border border-ink-200 bg-ink-50 py-2.5 pl-11 pr-4 text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
+        />
+      </label>
+    </form>
+  );
+}
+
 export default function CustomerShell({ children }) {
   const user = useAuthStore((state) => state.user);
   const location = useCurrentLocation();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const cartQuery = useCart();
   const cartCount = cartQuery.data?.itemCount || 0;
   const { demoMode, dismissed, dismiss } = useDemoStrip();
+  const isDesktop = useIsDesktop();
   const [searchText, setSearchText] = useState('');
+
+  const isHome = pathname === '/';
+  // Location and the global search field belong to browse pages only.
+  const isBrowse = isHome || pathname.startsWith('/restaurants');
+  const title = customerPageTitle(pathname);
+  const showCartAction = /^\/restaurants\/[^/]+/.test(pathname);
 
   function submitSearch(event) {
     event.preventDefault();
     const q = searchText.trim();
     navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+  }
+
+  function goBack() {
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/');
   }
 
   const locationLabel = location?.label || 'Choose location';
@@ -56,85 +168,76 @@ export default function CustomerShell({ children }) {
       )}
 
       <header className="sticky top-0 z-40 border-b border-ink-100 bg-white/95 shadow-[0_1px_0_rgba(23,23,22,0.04)] backdrop-blur print:hidden">
-        <div className="mx-auto flex h-16 w-full max-w-shell items-center gap-3 px-4">
+        {/* Mobile: Home keeps the brand + location + icons; every other page
+            gets a small back/title header. */}
+        {!isDesktop && (
+        <div className="md:hidden">
+          {isHome ? (
+            <>
+              <div className="flex h-14 items-center gap-2 px-4">
+                <Link to="/" className="flex shrink-0 items-center gap-1.5" aria-label="Eatly home">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 text-base font-extrabold text-white">e</span>
+                  <span className="text-lg font-extrabold tracking-tight text-ink-900">eatly</span>
+                </Link>
+                <LocationLink locationLabel={locationLabel} className="min-w-0 flex-1" />
+                <NotificationBell className="!bg-transparent hover:!bg-ink-100" />
+                <CartLink cartCount={cartCount} />
+              </div>
+              <div className="px-4 pb-3">
+                <SearchForm value={searchText} onChange={setSearchText} onSubmit={submitSearch} />
+              </div>
+            </>
+          ) : (
+            <div className="flex h-14 items-center gap-1 px-2">
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label="Go back"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100"
+              >
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <h1 className="min-w-0 flex-1 truncate text-base font-bold text-ink-900">{title}</h1>
+              {showCartAction && <CartLink cartCount={cartCount} />}
+            </div>
+          )}
+        </div>
+        )}
+
+        {/* Desktop navbar: logo, location + search only on browse pages,
+            then cart, bell and the avatar menu. */}
+        {isDesktop && (
+        <div className="mx-auto hidden h-16 w-full max-w-shell items-center gap-3 px-4 md:flex">
           <Link to="/" className="flex shrink-0 items-center gap-2" aria-label="Eatly home">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500 text-lg font-extrabold text-white">e</span>
             <span className="text-xl font-extrabold tracking-tight text-ink-900">eatly</span>
           </Link>
 
-          <Link
-            to="/location"
-            className="hidden min-h-11 min-w-0 items-center gap-1.5 rounded-full px-3 py-2 text-sm hover:bg-ink-50 sm:flex"
-            aria-label={`Delivery location: ${locationLabel}. Change location`}
-          >
-            <MapPin className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
-            <span className="max-w-44 truncate font-medium text-ink-700">{locationLabel}</span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
-          </Link>
+          {isBrowse && <LocationLink locationLabel={locationLabel} />}
+          {isBrowse && (
+            <SearchForm
+              value={searchText}
+              onChange={setSearchText}
+              onSubmit={submitSearch}
+              className="mx-2 min-w-0 flex-1"
+            />
+          )}
 
-          <form onSubmit={submitSearch} className="mx-2 hidden flex-1 md:block" role="search">
-            <label className="relative block">
-              <span className="sr-only">Search restaurants and dishes</span>
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400" aria-hidden="true" />
-              <input
-                type="search"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Search for restaurants or dishes"
-                className="min-h-11 w-full rounded-full border border-ink-200 bg-ink-50 py-2.5 pl-11 pr-4 text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
-              />
-            </label>
-          </form>
-
-          <div className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0">
-            <AreaPill />
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <CartLink cartCount={cartCount} />
             <NotificationBell className="!bg-transparent hover:!bg-ink-100" />
-            <Link
-              to="/cart"
-              className="relative flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-ink-100"
-              aria-label={`Cart, ${cartCount} items`}
-            >
-              <ShoppingCart className="h-5 w-5 text-ink-700" aria-hidden="true" />
-              {cartCount > 0 && (
-                <span className="absolute right-0.5 top-0.5 min-w-5 rounded-full bg-brand-500 px-1 text-center text-[10px] font-bold leading-5 text-white">
-                  {cartCount > 99 ? '99+' : cartCount}
-                </span>
-              )}
-            </Link>
             {user ? (
-              <ProfileMenu />
+              <div className="ml-1 hidden md:block">
+                <ProfileMenu minimal />
+              </div>
             ) : (
-              <Button to="/login" size="sm" className="ml-1 hidden sm:inline-flex">
+              <Button to="/login" size="sm" className="ml-1">
                 Log in
               </Button>
             )}
           </div>
         </div>
-
-        <div className="px-4 pb-3 md:hidden">
-          <Link
-            to="/location"
-            className="flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm"
-            aria-label={`Delivery location: ${locationLabel}. Change location`}
-          >
-            <MapPin className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
-            <span className="truncate font-medium text-ink-700">{locationLabel}</span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
-          </Link>
-          <form onSubmit={submitSearch} role="search">
-            <label className="relative block">
-              <span className="sr-only">Search restaurants and dishes</span>
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400" aria-hidden="true" />
-              <input
-                type="search"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Search for restaurants or dishes"
-                className="min-h-11 w-full rounded-full border border-ink-200 bg-ink-50 py-2.5 pl-11 pr-4 text-sm outline-none focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100"
-              />
-            </label>
-          </form>
-        </div>
+        )}
 
         {user && (
           <span className="sr-only">
@@ -143,7 +246,7 @@ export default function CustomerShell({ children }) {
         )}
       </header>
 
-      <div className="mx-auto w-full max-w-shell pb-24 md:pb-10">
+      <div className="mx-auto w-full max-w-shell pb-tabbar">
         {children}
 
         <footer className="mt-12 border-t border-ink-100 bg-white px-4 py-10 print:hidden">

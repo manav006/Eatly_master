@@ -445,14 +445,23 @@ describe('socket rider events', () => {
 
     const customerSocket = connect(customer.token);
     await waitFor(customerSocket, 'connect');
-    customerSocket.emit('order:join', String(order._id));
 
     const stranger = await makeCustomer();
     const strangerSocket = connect(stranger.token);
     await waitFor(strangerSocket, 'connect');
-    strangerSocket.emit('order:join', String(order._id));
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Wait for the room join itself (it is a database lookup on the server),
+    // otherwise the location event can be emitted before the join lands.
+    const joinOrder = (socket) =>
+      new Promise((resolve, reject) => {
+        socket.emit('order:join', String(order._id), (ack) => {
+          if (ack?.ok) resolve();
+          else reject(new Error('order:join failed'));
+        });
+      });
+    await joinOrder(customerSocket);
+    // A stranger may try to join, but the server refuses (not their order).
+    strangerSocket.emit('order:join', String(order._id));
 
     const locationEvent = waitFor(customerSocket, 'order:rider-location');
     let strangerReceived = false;

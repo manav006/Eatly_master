@@ -29,4 +29,24 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+
+  /* Bottom padding for the fixed mobile tab bar plus the device safe area. */
+  .pb-tabbar {
+    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
+  }
+
+  /* Lifts a sticky/fixed action bar above the mobile tab bar. */
+  .above-tabbar {
+    bottom: calc(3.5rem + env(safe-area-inset-bottom));
+  }
+
+  @media (min-width: 768px) {
+    .pb-tabbar {
+      padding-bottom: 2.5rem;
+    }
+
+    .above-tabbar {
+      bottom: 0;
+    }
+  }
 }

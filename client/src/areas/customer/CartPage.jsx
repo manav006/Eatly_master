@@ -226,7 +226,7 @@ export default function CartPage() {
         </aside>
       </div>
 
-      <div className="fixed inset-x-0 bottom-20 z-40 px-4 lg:hidden">
+      <div className="above-tabbar fixed inset-x-0 z-40 px-4 lg:hidden">
         <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 rounded-xl bg-eatly px-4 py-3 shadow-lg">
           <div className="text-white">
             <p className="text-xs opacity-80">
