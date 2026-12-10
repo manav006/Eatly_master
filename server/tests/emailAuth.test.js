@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import request from 'supertest';
 import app from '../src/app.js';
 import { startTestDb, stopTestDb, clearTestDb } from './db.js';
@@ -18,6 +18,14 @@ const fakeTransport = {
     return { messageId: 'fake-message-id' };
   },
 };
+
+// The API never returns the email OTP, so tests read it from the delivered mail.
+function lastEmailOtp(to) {
+  const message = [...sent].reverse().find((mail) => !to || mail.to === to);
+  const match = `${message?.text || ''}\n${message?.html || ''}`.match(/\b\d{6}\b/);
+  if (!match) throw new Error(`No OTP found in the email sent to ${to}`);
+  return match[0];
+}
 
 beforeAll(async () => {
   await startTestDb();
@@ -48,7 +56,8 @@ describe('email OTP', () => {
     expect(requested.status).toBe(200);
     expect(requested.body.data.email).toBe('new.user@example.com');
     expect(requested.body.data.channel).toBe('email');
-    const otp = requested.body.data.devOtp;
+    expect(requested.body.data.devOtp).toBeUndefined();
+    const otp = lastEmailOtp('new.user@example.com');
     expect(otp).toMatch(/^\d{6}$/);
 
     const record = await Otp.findOne({ identifier: 'email:new.user@example.com' });
@@ -79,10 +88,10 @@ describe('email OTP', () => {
   });
 
   test('locks the OTP after five wrong attempts', async () => {
-    const requested = await request(app)
+    await request(app)
       .post(`${API}/auth/otp/request`)
       .send({ email: 'attempts@example.com' });
-    const otp = requested.body.data.devOtp;
+    const otp = lastEmailOtp('attempts@example.com');
 
     for (let i = 0; i < 5; i += 1) {
       const wrong = await request(app)
@@ -176,7 +185,7 @@ describe('email OTP', () => {
       .send({ email: 'other@example.com' });
     const login = await request(app)
       .post(`${API}/auth/otp/verify`)
-      .send({ email: 'other@example.com', otp: customer.body.data.devOtp });
+      .send({ email: 'other@example.com', otp: lastEmailOtp('other@example.com') });
 
     // Adding an email needs its OTP verified, and a taken email is rejected.
     const addRequest = await request(app)
@@ -188,7 +197,7 @@ describe('email OTP', () => {
     const inUse = await request(app)
       .post(`${API}/users/me/identifiers/otp/verify`)
       .set({ Authorization: `Bearer ${login.body.data.accessToken}` })
-      .send({ email: 'taken@example.com', otp: addRequest.body.data.devOtp });
+      .send({ email: 'taken@example.com', otp: lastEmailOtp('taken@example.com') });
     expect(inUse.status).toBe(409);
     expect(inUse.body.error.code).toBe('EMAIL_IN_USE');
 
@@ -254,5 +263,108 @@ describe('email OTP', () => {
     expect(res.body.data.demoMode).toBe(false);
     expect(res.body.data.demoOtp).toBeNull();
     expect(res.body.data.otpChannel).toBeUndefined();
+  });
+
+  test('the email OTP is never returned by the API in development, demo or production config', async () => {
+    const saved = { NODE_ENV: process.env.NODE_ENV, DEMO_MODE: process.env.DEMO_MODE };
+    try {
+      const configs = [
+        { NODE_ENV: 'development', DEMO_MODE: 'false' },
+        { NODE_ENV: 'production', DEMO_MODE: 'true' },
+        { NODE_ENV: 'production', DEMO_MODE: 'false' },
+      ];
+      for (const [index, config] of configs.entries()) {
+        Object.assign(process.env, config);
+        const email = `no-leak-${index}@example.com`;
+        const res = await request(app).post(`${API}/auth/otp/request`).send({ email });
+        expect(res.status).toBe(200);
+        const otp = lastEmailOtp(email);
+        expect(res.body.data.devOtp).toBeUndefined();
+        expect(res.body.data.otp).toBeUndefined();
+        expect(res.body.data.debug).toBeUndefined();
+        expect(JSON.stringify(res.body)).not.toContain(otp);
+        expect(JSON.stringify(res.headers)).not.toContain(otp);
+      }
+    } finally {
+      process.env.NODE_ENV = saved.NODE_ENV;
+      if (saved.DEMO_MODE === undefined) delete process.env.DEMO_MODE;
+      else process.env.DEMO_MODE = saved.DEMO_MODE;
+    }
+  });
+
+  test('the email OTP is never logged in demo or production', async () => {
+    const logs = [];
+    const spies = ['log', 'warn', 'error'].map((level) =>
+      jest.spyOn(console, level).mockImplementation((...args) => logs.push(args.map(String).join(' ')))
+    );
+    const saved = { NODE_ENV: process.env.NODE_ENV, DEMO_MODE: process.env.DEMO_MODE };
+    try {
+      for (const [index, config] of [
+        { NODE_ENV: 'development', DEMO_MODE: 'true' },
+        { NODE_ENV: 'production', DEMO_MODE: 'false' },
+      ].entries()) {
+        Object.assign(process.env, config);
+        const email = `no-log-${index}@example.com`;
+        const res = await request(app).post(`${API}/auth/otp/request`).send({ email });
+        expect(res.status).toBe(200);
+        const otp = lastEmailOtp(email);
+        expect(logs.join('\n')).not.toContain(otp);
+      }
+    } finally {
+      process.env.NODE_ENV = saved.NODE_ENV;
+      if (saved.DEMO_MODE === undefined) delete process.env.DEMO_MODE;
+      else process.env.DEMO_MODE = saved.DEMO_MODE;
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+
+  test('the dev console fallback runs only in plain development', async () => {
+    setMailTransport(null);
+    const logs = [];
+    const spies = ['log', 'warn', 'error'].map((level) =>
+      jest.spyOn(console, level).mockImplementation((...args) => logs.push(args.map(String).join(' ')))
+    );
+    const keys = ['NODE_ENV', 'DEMO_MODE', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM'];
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    try {
+      process.env.SMTP_HOST = '';
+      process.env.SMTP_USER = '';
+      process.env.SMTP_PASS = '';
+      process.env.MAIL_FROM = '';
+
+      process.env.NODE_ENV = 'development';
+      process.env.DEMO_MODE = 'false';
+      const dev = await request(app)
+        .post(`${API}/auth/otp/request`)
+        .send({ email: 'dev-fallback@example.com' });
+      expect(dev.status).toBe(200);
+      expect(dev.body.data.devOtp).toBeUndefined();
+      const fallback = logs.join('\n');
+      expect(fallback).toMatch(/DEV-ONLY/);
+      expect(fallback).toMatch(/\d{6}/);
+
+      for (const config of [
+        { NODE_ENV: 'development', DEMO_MODE: 'true' },
+        { NODE_ENV: 'production', DEMO_MODE: 'false' },
+      ]) {
+        logs.length = 0;
+        Object.assign(process.env, config);
+        const res = await request(app)
+          .post(`${API}/auth/otp/request`)
+          .send({ email: `no-fallback-${config.DEMO_MODE}@example.com` });
+        expect(res.status).toBe(503);
+        expect(JSON.stringify(res.body)).not.toMatch(/smtp|password|mailbox|host/i);
+        if (config.NODE_ENV === 'development') {
+          expect(res.body.error.message).toBe('We could not send the code, please try again.');
+        }
+        expect(logs.join('\n')).not.toMatch(/DEV-ONLY|login code/i);
+      }
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      spies.forEach((spy) => spy.mockRestore());
+    }
   });
 });

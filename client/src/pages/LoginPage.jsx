@@ -14,6 +14,13 @@ import { apiErrorMessage } from '../lib/apiError.js';
 
 const RESEND_SECONDS = 60;
 
+// m***@gmail.com - enough to recognise the inbox, never the full address.
+function maskEmail(value) {
+  const [name, domain] = String(value || '').split('@');
+  if (!domain) return String(value || '');
+  return `${name.slice(0, 1)}***@${domain}`;
+}
+
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -123,7 +130,8 @@ export default function LoginPage() {
       const data = await requestOtp(payload);
       if (data.email) setEmail(data.email);
       if (data.phone) setPhone(data.phone);
-      setDevOtp(data.devOtp || '');
+      // The email OTP is delivered by email only - never show it on screen.
+      setDevOtp(isEmail ? '' : data.devOtp || '');
       setOtp('');
       setResendIn(RESEND_SECONDS);
       setStep('otp');
@@ -335,28 +343,25 @@ export default function LoginPage() {
           <form className="mt-6 space-y-4" onSubmit={handleVerify}>
             <label className="block">
               <span className="text-sm font-medium text-gray-700">
-                Enter the 6-digit code sent to {identifier}
+                {isEmail
+                  ? `We sent a 6-digit code to ${maskEmail(email)}. Check your inbox and spam folder.`
+                  : `Enter the 6-digit code sent to ${identifier}`}
               </span>
               <input
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
-                placeholder="123456"
+                placeholder={isEmail ? '6-digit code' : '123456'}
                 value={otp}
                 onChange={(event) => setOtp(event.target.value.replace(/\D/g, ''))}
                 className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-center text-2xl tracking-[0.5em] focus:border-eatly focus:outline-none"
                 required
               />
             </label>
-            {isEmail ? (
-              <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                Check your spam folder if you do not see the email.
-              </p>
-            ) : null}
-            {devOtp && (
+            {!isEmail && devOtp && (
               <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-                Development mode: no {isEmail ? 'email' : 'SMS'} is sent. Your OTP is{' '}
+                Development mode: no SMS is sent. Your OTP is{' '}
                 <span className="font-semibold">{devOtp}</span>.
               </p>
             )}

@@ -105,12 +105,15 @@ Remove-Item Env:NODE_ENV
 | `OTP_RESEND_COOLDOWN_SEC` | no | Seconds before a code can be resent (default 60) |
 | `PHONE_OTP_MODE` | yes | `fixed` \| `sms` \| `off` — in production `fixed` only for the demo database (below) |
 | `EMAIL_OTP_MODE` | no | `smtp` \| `off` (default `off`) |
+| `MAIL_PROVIDER` | no | `smtp` (default) \| `brevo` — Brevo is the HTTPS provider for hosts that block SMTP |
+| `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` | for `MAIL_PROVIDER=brevo` | Brevo API key and verified sender identity (section 9b) |
+| `MAIL_TIMEOUT_MS` | no | Brevo request timeout, default 10000 ms |
 | `DEMO_OTP`, `DEMO_DB_NAME` | demo only | Fixed demo code and the database name it is allowed on |
 | `SUPER_ADMIN_EMAIL` | yes | Owner email: signing in with this verified email makes that account super admin |
 | `SUPER_ADMIN_PHONE` | no | Optional phone alternative for the super admin identity |
 | `DEMO_MODE` | **must be `false`/unset for a real launch** | Public portfolio demo only: one-click demo logins + fixed OTP allowed in production (section 9c) |
 | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_SENDER_ID` | for `PHONE_OTP_MODE=sms` | SMS OTP |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for `EMAIL_OTP_MODE=smtp` | Email OTP (see section 9b) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | for `EMAIL_OTP_MODE=smtp` with `MAIL_PROVIDER=smtp` | Email OTP over SMTP (see section 9b) |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | yes | Images and private KYC documents |
 | `BANK_ENCRYPTION_KEY` | recommended | Encrypts bank account numbers (falls back to `JWT_SECRET`) |
 | `MAX_UPLOAD_MB` | no | Upload size cap, default 5 |
@@ -219,12 +222,13 @@ The PWA needs **HTTPS** to install and to use GPS - both hosts give you that.
 
 ---
 
-## 9b. Email OTP setup (Nodemailer)
+## 9b. Email OTP setup (SMTP or Brevo)
 
 Email login is an alternative to SMS. Set:
 
 ```
 EMAIL_OTP_MODE=smtp
+MAIL_PROVIDER=smtp  # or brevo on hosts that block SMTP (see below)
 PHONE_OTP_MODE=off   # or sms/fixed if phone login should also be offered (tabs appear per enabled mode)
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
@@ -234,6 +238,32 @@ MAIL_FROM=Eatly <you@gmail.com>
 ```
 
 `MAIL_FROM` must be an address the SMTP account is allowed to send as.
+
+### Email OTP on Render free
+
+Render's free plan blocks outbound SMTP ports **25, 465 and 587**, so Nodemailer cannot send email there even with correct SMTP settings. The symptom is `EMAIL_SEND_FAILED` from the API while the same settings work on your laptop. Use Brevo's HTTPS API instead (plain `fetch`, no new dependency).
+
+1. Create a free account at [brevo.com](https://www.brevo.com).
+2. **Verify a sender:** Senders, Domains & Dedicated IPs → Senders → Add a sender, then confirm the email Brevo sends you. A verified domain is better for a busy launch.
+3. **Create an API key:** SMTP & API → API Keys → Create a new API key. Copy it once (it is shown only once).
+4. In Render → your service → Environment, set:
+   ```
+   EMAIL_OTP_MODE=smtp
+   MAIL_PROVIDER=brevo
+   BREVO_API_KEY=xkeysib-...
+   MAIL_FROM_EMAIL=the-verified-sender@example.com
+   MAIL_FROM_NAME=Eatly
+   ```
+   The `SMTP_*` variables are ignored when `MAIL_PROVIDER=brevo`; you can remove them.
+5. Redeploy and open `GET /api/v1/health`: it reports `"mailProvider": "brevo"` and `"mailConfigured": true` (booleans only, never the key).
+6. Try the Email tab on the login page.
+
+Tips:
+- `MAIL_FROM_EMAIL` must be a sender verified in Brevo, or the API rejects the message.
+- Tell testers to check their spam folder.
+- The free plan has daily sending limits (check Brevo's current limits); one OTP per login is small, but a busy demo can hit them.
+- `mailConfigured: false` on `/health` means one of the three Brevo values is missing.
+- If the API logs a Brevo warning at startup, SMTP is selected for a deployed app - switch to `MAIL_PROVIDER=brevo`.
 
 ### Gmail (fine for testing, not for a busy launch)
 
@@ -260,10 +290,8 @@ Some free hosts block outbound port 25 (always) and sometimes 465/587. Symptoms:
 `EMAIL_SEND_FAILED` while the same settings work on your laptop.
 
 What to do:
-1. Try port **587** (STARTTLS) or **465** (SSL) or **2525** if your provider offers it.
-2. If the host still blocks SMTP, use a provider HTTP API instead (Brevo, Resend, SendGrid) and swap
-   the transport inside `server/src/services/mail.service.js` - the rest of the app only calls
-   `sendOtpEmail(to, otp)`.
+1. Confirm you are on a host that blocks SMTP: try port **587** (STARTTLS), **465** (SSL) or **2525** if your provider offers it. Render free blocks all three of the usual ports.
+2. Use the HTTPS provider instead: set `MAIL_PROVIDER=brevo` with `BREVO_API_KEY`, `MAIL_FROM_EMAIL` and `MAIL_FROM_NAME` (see "Email OTP on Render free" above). The rest of the app still calls `sendOtpEmail(to, otp)`.
 3. Or host the API where outbound SMTP is allowed (a paid instance or another provider).
 
 Test it: open the login page (tabs appear for every enabled mode; the API reports them at `GET /api/v1/config`),

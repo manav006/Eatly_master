@@ -64,7 +64,9 @@ function fixedOtp() {
 }
 
 // In production only the public demo fixed code may be shown to the client.
+// The email OTP is never returned: it is delivered by email only.
 function showDevOtp(channel) {
+  if (channel === 'email') return false;
   return !isProduction || (isDemoMode() && channel === 'fixed');
 }
 

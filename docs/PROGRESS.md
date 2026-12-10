@@ -1098,6 +1098,82 @@ npm test
 NEXT STEP:
 - Nothing pending on this fix. Continue the customer-site walkthrough / Phase 9 deployment.
 
+## Session 24 - 2026-12-09 - opencode / SubQ Savant 1.4
+
+Focused fix: the email OTP was visible on screen in development. It is now delivered by email only, in every environment.
+
+Done:
+- **Server response** `modules/auth/service.js` - `showDevOtp` never returns the code for the email channel, so `POST /auth/otp/request` with an email has no `devOtp`/`otp`/debug field in development, demo or production. The fixed phone OTP still returns `devOtp` in development and demo mode.
+- **Mail service** `services/mail.service.js`:
+  - plain local development only (`NODE_ENV=development` and `DEMO_MODE` not true) with no SMTP configured: the OTP is printed in the **server console** with a clear `DEV-ONLY mailbox fallback` label and is not returned by the API;
+  - demo, production, or any send failure: a safe generic error `We could not send the code, please try again.` (`EMAIL_NOT_CONFIGURED` / `EMAIL_SEND_FAILED`), with the masked address and error logged but never the OTP.
+  - `isMailConfigured()` reads the SMTP values at call time so tests can switch them.
+- **Client** `pages/LoginPage.jsx` - the Email OTP step shows only "We sent a 6-digit code to m***@domain. Check your inbox and spam folder.", the code input (placeholder "6-digit code"), the resend button with the 60-second countdown and errors. The green development-OTP box and the separate spam hint were removed for email; the "Demo: use OTP 123456" hint stays on the Phone tab only when phone mode is fixed in development/demo. `devOtp` is cleared for email requests.
+- **Tests** `tests/emailAuth.test.js` - tests now read the OTP from the captured email (fake transport) instead of the response; three new tests: no OTP in the response body/headers for development, demo and production configs; no OTP in logs for demo/production; the console fallback runs only in plain development (and demo/production get the safe error). `dualLogin`/`authz` email logins updated the same way. The existing mail-failure and fixed-phone tests still pass.
+
+Verification:
+- `npm test` (server): **218 tests passing, 18 suites**.
+- `npm run build` (client): succeeds.
+
+How to run:
+```
+cd server
+npm test
+npm run dev
+
+cd client
+npm run dev
+npm run build
+```
+No new env vars.
+
+Assumptions:
+- The console fallback is strictly for local development; in a public demo the fixed phone OTP remains the demo path and email needs real SMTP.
+- SMS OTPs in development keep their previous behaviour (not part of this fix).
+- The masked address shows the first character of the local part and the full domain (`m***@gmail.com`).
+
+NEXT STEP:
+- Owner: check the Email tab in the browser (no code shown) and confirm a real email arrives, then continue the customer walkthrough / Phase 9 deployment.
+
+## Session 25 - 2026-12-09 - opencode / SubQ Savant 1.4
+
+Added a Brevo HTTPS email provider so email OTP works on hosts that block SMTP ports (Render free blocks 25, 465 and 587). No new dependency (Node's built-in `fetch`), nothing deployed.
+
+Done:
+- **Config** `config/env.js` - `MAIL_PROVIDER` (`smtp` default, or `brevo`), `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME`, `MAIL_TIMEOUT_MS`, plus `currentMailProvider()` read at call time.
+- **Mail service** `services/mail.service.js` - `sendOtpEmail(to, otp)` now dispatches by provider:
+  - `smtp`: the existing Nodemailer transport (unchanged for local development);
+  - `brevo`: `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header, sender, recipient, subject and the same HTML/text OTP template, using an `AbortController` timeout (10 s default). Any non-2xx, network error or timeout returns the safe `We could not send the code, please try again.` and logs only the masked address, provider and status/timeout - never the OTP, API key or full address.
+  - The development-only console fallback and the "OTP only by email" rule are unchanged.
+- **Startup guard** `config/productionEnv.js` - `MAIL_PROVIDER` must be `smtp` or `brevo`; `EMAIL_OTP_MODE=smtp` with `brevo` requires `BREVO_API_KEY`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME` (SMTP keys stay required for the `smtp` provider). `mailConfigWarnings()` prints a clear warning in demo/production when SMTP is chosen, because blocked ports cannot be detected.
+- **Health** `GET /api/v1/health` now includes `mailProvider` and `mailConfigured` (boolean only).
+- **Docs** `server/.env.example`, `docs/DEPLOYMENT.md` (env table, section 9b renamed "Email OTP setup (SMTP or Brevo)", new "Email OTP on Render free" walkthrough, updated blocked-ports advice), Master Reference env list, this log.
+- **Tests** new `tests/mailProvider.test.js` (9): Brevo success (URL, api-key header, sender/recipient, template), non-2xx safe failure, timeout/abort, no OTP or key logged on success, missing Brevo keys refused, unknown provider rejected, Render warning only for deployed SMTP, health fields (no key), SMTP provider still sends.
+
+Verification:
+- `npm test` (server): **227 tests passing, 19 suites** (one full run hit an intermittent timing/socket flake; the mail suites pass and the full rerun is green).
+
+How to run:
+```
+cd server
+npm test
+
+# Local development (SMTP)
+MAIL_PROVIDER=smtp  SMTP_HOST=... SMTP_USER=... SMTP_PASS=... MAIL_FROM=...
+
+# Hosts that block SMTP, e.g. Render free
+MAIL_PROVIDER=brevo  BREVO_API_KEY=...  MAIL_FROM_EMAIL=...  MAIL_FROM_NAME=Eatly
+```
+No new dependency.
+
+Assumptions:
+- `EMAIL_OTP_MODE=smtp` still means "email login enabled"; `MAIL_PROVIDER` only chooses how the email is delivered.
+- Brevo's API is called with `fetch`; tests mock it, no real email was sent.
+- Daily Brevo limits depend on the plan; check their current limits before a busy demo.
+
+NEXT STEP:
+- Owner: set up Brevo (verify a sender, create an API key), set the four variables on Render, redeploy and check `/health` for `mailProvider: brevo` + `mailConfigured: true`, then test the Email tab.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -1126,3 +1202,5 @@ NEXT STEP:
 | 21 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Customer-first auth redesign (server + client): only customer/admin roles stored, restaurant/rider as derived capabilities, tokens carry userId + authMethod, capability guards replace requireRole, SUPER_ADMIN_EMAIL bootstrap + audited admin invites/Team page, demo login has no admin persona, sockets join capability-based rooms, no role choice anywhere in the client, `Where to?` chooser + area pill + profile "Switch to". `npm run migrate-roles`; 215 tests passing (18 suites), client builds, 24/24 headless-Edge checks at 390/1280 (fixed an AdminTeam crash). | Owner: set SUPER_ADMIN_EMAIL, run migrate-roles, manual walkthrough, then deploy |
 | 22 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Customer UI cleanup + profile account hub: one search per page (mobile Home only, desktop navbar browse-only), Search tab removed from the bottom bar, location only in the Home/restaurants header, simple back/title headers elsewhere, Customer pill removed from the customer area, desktop avatar menu reduced to Profile/Orders/Log out, slim promo banner (banner carousel or compact), cuisine tiles with lucide icons, safe-area/tab-bar padding utilities, sticky offset and dev-text fixes. `/profile` rebuilt: avatar camera upload, edit sheet with OTP-verified phone/email, menu list with unread badge, Work with Eatly capability cards, legal links, logout confirmation + version, desktop two-column. Client builds; 215 server tests; 25/25 headless-Edge checks at 390/1280. | Owner visual walkthrough, then Phase 9 deployment |
 | 23 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed the intermittent delivery socket test: the `rider:location` listener was registered inside an async profile lookup (first ping could be lost) and the test did not wait for `order:join`; the handler is now registered synchronously with the profile check inside, and the test awaits the join ack. delivery.test.js green 3x in a row; full suite 215 tests. | Continue customer walkthrough / deployment |
+| 24 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Email OTP no longer visible on screen: the API never returns the email code (development, demo or production); SMTP-less local development prints it in the server console only; demo/production get a safe generic error and the OTP is never logged. Client Email tab shows only the masked address, code input, resend countdown and errors; the fixed-OTP demo hint stays on the Phone tab. Tests read the OTP from the captured email; 3 new tests (no response leak, no demo/prod log, dev-only fallback); 218 tests passing, client builds. | Owner checks the Email tab and a real email, then deployment |
+| 25 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | HTTPS email provider for hosts that block SMTP: `MAIL_PROVIDER=smtp|brevo` behind the same `sendOtpEmail(to, otp)`, Brevo API via built-in fetch with a 10 s AbortController timeout and safe generic errors, no OTP/key/full address logged; startup guard validates the chosen provider's keys and warns when a deployed app uses SMTP; `/health` reports `mailProvider` + `mailConfigured`; DEPLOYMENT "Email OTP on Render free" guide, `.env.example` and reference updated. 9 new tests; 227 tests passing. | Owner sets up Brevo on Render and checks /health |

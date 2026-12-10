@@ -215,7 +215,9 @@ server/.env
   OTP_TTL_MINUTES, OTP_MAX_ATTEMPTS, OTP_PHONE_HOURLY_LIMIT, OTP_IP_HOURLY_LIMIT, OTP_EMAIL_HOURLY_LIMIT, OTP_RESEND_COOLDOWN_SEC
   SUPER_ADMIN_EMAIL                (required in production; the account that verifies this email becomes super admin), SUPER_ADMIN_PHONE (optional)
   MSG91_AUTH_KEY, MSG91_TEMPLATE_ID, MSG91_SENDER_ID
-  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM   (required when EMAIL_OTP_MODE=smtp)
+  SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM   (required when EMAIL_OTP_MODE=smtp and MAIL_PROVIDER=smtp)
+  MAIL_PROVIDER=smtp|brevo   (default smtp; brevo is the HTTPS provider for hosts that block SMTP)
+  BREVO_API_KEY, MAIL_FROM_EMAIL, MAIL_FROM_NAME, MAIL_TIMEOUT_MS   (required when MAIL_PROVIDER=brevo)
   CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
   BANK_ENCRYPTION_KEY, MAX_UPLOAD_MB
   SENTRY_DSN                     (optional - error monitoring activates only when set)

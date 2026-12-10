@@ -14,3 +14,4 @@ process.env.DEMO_MODE = 'false';
 process.env.CLIENT_URL = 'http://localhost:5173';
 process.env.OTP_TTL_MINUTES = '5';
 process.env.OTP_MAX_ATTEMPTS = '5';
+process.env.MAIL_PROVIDER = 'smtp';

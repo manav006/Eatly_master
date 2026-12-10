@@ -22,6 +22,14 @@ const fakeTransport = {
   },
 };
 
+// The API never returns the email OTP, so tests read it from the delivered mail.
+function lastEmailOtp(to) {
+  const message = [...sent].reverse().find((mail) => !to || mail.to === to);
+  const match = `${message?.text || ''}\n${message?.html || ''}`.match(/\b\d{6}\b/);
+  if (!match) throw new Error(`No OTP found in the email sent to ${to}`);
+  return match[0];
+}
+
 beforeAll(async () => {
   await startTestDb();
   await User.init();
@@ -55,9 +63,10 @@ async function loginByPhone(phone = '9000000002') {
 async function loginByEmail(email) {
   const requested = await request(app).post(`${API}/auth/otp/request`).send({ email });
   expect(requested.status).toBe(200);
+  expect(requested.body.data.devOtp).toBeUndefined();
   const verified = await request(app)
     .post(`${API}/auth/otp/verify`)
-    .send({ email, otp: requested.body.data.devOtp });
+    .send({ email, otp: lastEmailOtp(email) });
   expect(verified.status).toBe(200);
   return verified.body.data;
 }
@@ -140,7 +149,7 @@ describe('adding identifiers to a profile (OTP-verified)', () => {
     const added = await request(app)
       .post(`${API}/users/me/identifiers/otp/verify`)
       .set(headers)
-      .send({ email: 'both-ways@example.com', otp: requested.body.data.devOtp });
+      .send({ email: 'both-ways@example.com', otp: lastEmailOtp('both-ways@example.com') });
     expect(added.status).toBe(200);
     expect(String(added.body.data.id)).toBe(String(session.user.id));
     expect(added.body.data.email).toBe('both-ways@example.com');

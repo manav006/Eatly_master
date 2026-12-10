@@ -55,6 +55,13 @@ export const env = {
   smtpUser: process.env.SMTP_USER || '',
   smtpPass: process.env.SMTP_PASS || '',
   mailFrom: process.env.MAIL_FROM || '',
+  // Email provider: smtp (Nodemailer) or brevo (HTTPS API, works on hosts
+  // that block outbound SMTP ports, e.g. Render's free plan).
+  mailProvider: process.env.MAIL_PROVIDER || 'smtp',
+  brevoApiKey: process.env.BREVO_API_KEY || '',
+  mailFromEmail: process.env.MAIL_FROM_EMAIL || '',
+  mailFromName: process.env.MAIL_FROM_NAME || 'Eatly',
+  mailTimeoutMs: Number(process.env.MAIL_TIMEOUT_MS || 10000),
 
   msg91AuthKey: process.env.MSG91_AUTH_KEY || '',
   msg91TemplateId: process.env.MSG91_TEMPLATE_ID || '',
@@ -90,6 +97,14 @@ export function currentPhoneOtpMode(source = process.env) {
 
 export function currentEmailOtpMode(source = process.env) {
   return source.EMAIL_OTP_MODE || env.emailOtpMode || 'off';
+}
+
+export const MAIL_PROVIDERS = ['smtp', 'brevo'];
+
+// Read at call time so tests can switch providers without re-importing.
+export function currentMailProvider(source = process.env) {
+  const provider = String(source.MAIL_PROVIDER ?? env.mailProvider ?? 'smtp').trim().toLowerCase();
+  return provider || 'smtp';
 }
 
 // The fixed phone OTP value: DEMO_OTP in demo mode, DEV_FIXED_OTP otherwise.

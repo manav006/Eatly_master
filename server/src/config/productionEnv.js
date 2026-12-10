@@ -64,13 +64,25 @@ export function validateOtpModeConfig(source = process.env) {
   if (!EMAIL_OTP_MODES.includes(emailMode)) {
     errors.push('EMAIL_OTP_MODE: must be smtp or off');
   }
+  const mailProvider = String(source.MAIL_PROVIDER || 'smtp').trim().toLowerCase();
+  if (!['smtp', 'brevo'].includes(mailProvider)) {
+    errors.push('MAIL_PROVIDER: must be smtp or brevo');
+  }
   if (emailMode === 'smtp') {
-    for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM']) {
-      if (!source[key]) errors.push(`${key}: required when EMAIL_OTP_MODE=smtp`);
-    }
-    const port = Number(source.SMTP_PORT || 587);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      errors.push('SMTP_PORT: must be a port number (1-65535) when EMAIL_OTP_MODE=smtp');
+    if (mailProvider === 'brevo') {
+      for (const key of ['BREVO_API_KEY', 'MAIL_FROM_EMAIL', 'MAIL_FROM_NAME']) {
+        if (!source[key]) {
+          errors.push(`${key}: required when EMAIL_OTP_MODE=smtp and MAIL_PROVIDER=brevo`);
+        }
+      }
+    } else {
+      for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM']) {
+        if (!source[key]) errors.push(`${key}: required when EMAIL_OTP_MODE=smtp`);
+      }
+      const port = Number(source.SMTP_PORT || 587);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        errors.push('SMTP_PORT: must be a port number (1-65535) when EMAIL_OTP_MODE=smtp');
+      }
     }
   }
 
@@ -157,6 +169,21 @@ export function assertProductionEnv(source = process.env) {
   }
 }
 
+// We cannot detect a blocked SMTP port from here, so warn loudly when SMTP is
+// chosen for a deployed app: free hosts such as Render block 25, 465 and 587.
+export function mailConfigWarnings(source = process.env) {
+  const warnings = [];
+  const emailMode = source.EMAIL_OTP_MODE || 'off';
+  const provider = String(source.MAIL_PROVIDER || 'smtp').trim().toLowerCase();
+  const deployed = source.NODE_ENV === 'production' || source.DEMO_MODE === 'true';
+  if (emailMode === 'smtp' && provider === 'smtp' && deployed) {
+    warnings.push(
+      'MAIL_PROVIDER=smtp: many free hosts (for example Render free) block outbound SMTP ports 25, 465 and 587. If email OTP does not arrive, set MAIL_PROVIDER=brevo - see docs/DEPLOYMENT.md, "Email OTP on Render free".'
+    );
+  }
+  return warnings;
+}
+
 // Called at startup in every environment: chosen login modes need their keys,
 // and a leftover OTP_CHANNEL gets a clear migration error.
 export function assertOtpModeConfig(source = process.env) {
@@ -166,5 +193,8 @@ export function assertOtpModeConfig(source = process.env) {
     for (const error of errors) console.error(`[config]   - ${error}`);
     console.error('[config] See docs/DEPLOYMENT.md and server/.env.example.');
     throw new Error('Invalid OTP mode configuration');
+  }
+  for (const warning of mailConfigWarnings(source)) {
+    console.warn(`[config] WARNING: ${warning}`);
   }
 }

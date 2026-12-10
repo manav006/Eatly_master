@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import { databaseState } from '../../config/db.js';
+import { currentMailProvider } from '../../config/env.js';
+import { isMailConfigured } from '../../services/mail.service.js';
 import { APP_VERSION } from '../../config/constants.js';
 
 export function getHealth(req, res) {
@@ -12,6 +14,9 @@ export function getHealth(req, res) {
       version: APP_VERSION,
       database: databaseState(),
       databaseOk,
+      // Provider name and a boolean only - never keys or addresses.
+      mailProvider: currentMailProvider(),
+      mailConfigured: isMailConfigured(),
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       requestId: req.id || null,
