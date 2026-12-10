@@ -7,7 +7,10 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 export const env = {
   nodeEnv,
   port: Number(process.env.PORT || 5000),
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  // Website origin for CORS and Socket.IO. Production must set CLIENT_URL
+  // (validated at startup); the localhost default is development-only.
+  clientUrl:
+    process.env.CLIENT_URL || (nodeEnv === 'production' ? '' : 'http://localhost:5173'),
   mongodbUri: process.env.MONGODB_URI || '',
   devFixedOtp: process.env.DEV_FIXED_OTP || '123456',
   trustProxy:

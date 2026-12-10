@@ -31,7 +31,8 @@ export const swaggerDocument = {
     description:
       'Food ordering and delivery marketplace API. Phase 8: engagement - reviews and ratings, favourites, reorder, in-app notifications and invoices. Cash on delivery only.',
   },
-  servers: [{ url: `http://localhost:5000${API_PREFIX}` }],
+  // Relative to wherever the docs are served, so it works locally and in production.
+  servers: [{ url: API_PREFIX }],
   tags: [
     { name: 'Health' },
     { name: 'Auth' },

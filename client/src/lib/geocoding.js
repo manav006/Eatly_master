@@ -1,7 +1,9 @@
 // One place for address search + reverse geocoding. Change the provider with
 // VITE_GEOCODING_PROVIDER (nominatim | server | google) - no component edits.
 const PROVIDER = import.meta.env.VITE_GEOCODING_PROVIDER || 'nominatim';
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+// The localhost default is development-only so a deployed build never calls it.
+const API_URL =
+  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api/v1' : '');
 const GOOGLE_KEY = import.meta.env.VITE_GOOGLE_MAPS_KEY || '';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org';
 

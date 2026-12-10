@@ -68,7 +68,8 @@ async function start() {
   ioServer = initSocket(httpServer);
   startSweeps();
 
-  httpServer.listen(env.port, () => {
+  // Bind to all interfaces so Render/Railway can reach the container.
+  httpServer.listen(env.port, '0.0.0.0', () => {
     logger.info(`[server] Eatly API running in ${env.nodeEnv} mode`, {
       port: env.port,
       clientUrl: env.clientUrl,
@@ -77,7 +78,7 @@ async function start() {
       emailOtpMode: process.env.EMAIL_OTP_MODE || env.emailOtpMode,
       demoMode: env.demoMode,
     });
-    logger.info(`[server] Health: http://localhost:${env.port}/api/v1/health`);
+    logger.info(`[server] Health check: /api/v1/health (port ${env.port})`);
     logger.info('[server] Socket.IO ready on the same port (order updates in real time)');
     logger.info('[server] Reminder: run exactly ONE API instance (Socket.IO, rate limits and cron are in memory).');
   });

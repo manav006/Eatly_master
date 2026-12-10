@@ -1174,6 +1174,36 @@ Assumptions:
 NEXT STEP:
 - Owner: set up Brevo (verify a sender, create an API key), set the four variables on Render, redeploy and check `/health` for `mailProvider: brevo` + `mailConfigured: true`, then test the Email tab.
 
+## Session 26 - 2026-12-10 - opencode / SubQ Savant 1.4 Free
+
+Deployment prep only - no features, no dependencies. Read `AGENTS.md`, `docs/DEPLOYMENT.md`, `server/.env.example` and `client/.env.example` first.
+
+Done:
+- **Server binding** `server/src/server.js` - `httpServer.listen(env.port, '0.0.0.0', ...)` so Render/Railway can reach it; the startup log now prints the health path instead of a hard-coded localhost URL. `npm start` was already `node src/server.js` (no nodemon) and was verified by running `node src/server.js`.
+- **Node engines** - `server/package.json` already had `"engines": { "node": ">=20" }`; added the same to `client/package.json`.
+- **Vercel SPA rewrite** - created `client/vercel.json` with `{"rewrites":[{"source":"/(.*)","destination":"/index.html"}]}`.
+- **No localhost in deployed code**:
+  - Client `api/client.js`, `lib/socket.js`, `lib/geocoding.js` - the `http://localhost:5000` fallback is now development-only (`import.meta.env.DEV`), so Vite strips it from production builds. The Socket.IO URL is still derived from `VITE_API_URL` (or `VITE_SOCKET_URL`). The API client logs a clear console error when `VITE_API_URL` is missing in a production build.
+  - Server `config/env.js` - the `CLIENT_URL` localhost fallback is development-only (production requires and validates it); CORS and Socket.IO already use `env.clientUrl`.
+  - Server `config/swagger.js` - the servers URL is now the relative `API_PREFIX` instead of `http://localhost:5000/api/v1`.
+  - Remaining matches are intentional: the production guard that rejects a localhost `CLIENT_URL`, and third-party defaults inside axios/socket.io-client in the built bundle (no `localhost:5000` remains).
+- **Health** - `GET /api/v1/health` has no auth middleware. Started the API and called it with no auth header: HTTP 200, `status: ok`, `database: connected`, `databaseOk: true`.
+
+Verification:
+- `npm test` (server): **227 tests passing, 19 suites**.
+- `npm run build` (client): success (only the existing >500 kB chunk-size warning).
+- Production bundle checked: no `localhost:5000`.
+- Health smoke test: HTTP 200 without a token on both `127.0.0.1` and `localhost`.
+
+Assumptions:
+- `VITE_API_URL` will be set on Vercel; without it a production build cannot reach the API (it now errors in the console instead of silently using localhost).
+- `CLIENT_URL` will be the exact Vercel origin (no trailing slash) on Render.
+- `VITE_GEOCODING_PROVIDER=server` is the production choice so address search goes through the API proxy rather than public Nominatim.
+- `GOOGLE_MAPS_API_KEY` and the `FCM_*` values are listed in `.env.example` for later phases but are not read by the current code.
+
+NEXT STEP:
+- Owner: create the Render web service (`server/`, `npm start`, health check `/api/v1/health`) and the Vercel project (`client/`), add the env vars from DEPLOYMENT.md, then set the API's `CLIENT_URL` to the final website URL and redeploy.
+
 ## Log
 
 | # | Date | AI / tool | Summary | Next step |
@@ -1204,3 +1234,4 @@ NEXT STEP:
 | 23 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Fixed the intermittent delivery socket test: the `rider:location` listener was registered inside an async profile lookup (first ping could be lost) and the test did not wait for `order:join`; the handler is now registered synchronously with the profile check inside, and the test awaits the join ack. delivery.test.js green 3x in a row; full suite 215 tests. | Continue customer walkthrough / deployment |
 | 24 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | Email OTP no longer visible on screen: the API never returns the email code (development, demo or production); SMTP-less local development prints it in the server console only; demo/production get a safe generic error and the OTP is never logged. Client Email tab shows only the masked address, code input, resend countdown and errors; the fixed-OTP demo hint stays on the Phone tab. Tests read the OTP from the captured email; 3 new tests (no response leak, no demo/prod log, dev-only fallback); 218 tests passing, client builds. | Owner checks the Email tab and a real email, then deployment |
 | 25 | 9 Dec 2026 | opencode / SubQ Savant 1.4 | HTTPS email provider for hosts that block SMTP: `MAIL_PROVIDER=smtp|brevo` behind the same `sendOtpEmail(to, otp)`, Brevo API via built-in fetch with a 10 s AbortController timeout and safe generic errors, no OTP/key/full address logged; startup guard validates the chosen provider's keys and warns when a deployed app uses SMTP; `/health` reports `mailProvider` + `mailConfigured`; DEPLOYMENT "Email OTP on Render free" guide, `.env.example` and reference updated. 9 new tests; 227 tests passing. | Owner sets up Brevo on Render and checks /health |
+| 26 | 10 Dec 2026 | opencode / SubQ Savant 1.4 Free | Deployment prep: server binds `0.0.0.0` on `PORT`, client `engines` added, `client/vercel.json` SPA rewrite, localhost fallbacks made development-only (client API/socket/geocoding; server CLIENT_URL) and Swagger uses a relative URL; health verified 200 without auth with database status. 227 tests passing, client builds, no localhost:5000 in the production bundle. | Owner deploys to Render + Vercel and fills the env vars |

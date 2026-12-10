@@ -5,11 +5,15 @@ import { useAuthStore } from '../store/authStore.js';
 // The socket runs on the same host/port as the API, so strip /api/v1 from the API URL.
 function resolveSocketUrl() {
   if (import.meta.env.VITE_SOCKET_URL) return import.meta.env.VITE_SOCKET_URL;
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+  // Derived from VITE_API_URL. The localhost default is development-only, so a
+  // deployed build can never call it (Vite strips it in prod).
+  const apiUrl =
+    import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api/v1' : '');
+  if (!apiUrl) return '';
   try {
     return new URL(apiUrl).origin;
   } catch {
-    return 'http://localhost:5000';
+    return import.meta.env.DEV ? 'http://localhost:5000' : '';
   }
 }
 
